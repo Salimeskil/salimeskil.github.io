@@ -1,0 +1,343 @@
+---
+title: "Modeling a 2-axis gimbal (and identifying it from simulated data)"
+description: "The equations of a pan/tilt gimbal, what couples its two axes, and how to measure inertia, friction and delay from a test, with a simulation you can run."
+lang: en
+translationKey: modeling-a-2-axis-gimbal
+urlSlug: modeling-a-2-axis-gimbal
+date: 2026-12-16
+tags: ["gimbal", "modeling", "system identification"]
+draft: false
+---
+import PanTilt from '../../../components/diagrams/PanTilt.astro';
+import IdBode from '../../../components/diagrams/IdBode.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+The [first article](/articles/how-a-gimbal-keeps-a-camera-still/) used one equation for one gimbal axis and simply assumed we knew the numbers in it. This one is about where those numbers come from. We will write down the model of a two-axis gimbal, see what links its axes together, and then measure the parameters of an axis the way you would on a bench: drive the motor, record the gyro, fit a model.
+
+As before, the gimbal is made up. There is no real hardware behind it; the "measurements" come from a simulation of that made-up gimbal, so you can rerun every number in this article on your own computer.
+
+## Why bother with a model
+
+You can tune a gimbal by trial and error, and many people do. A model saves you most of that, and it does a few things trial and error cannot:
+
+- It tells you how fast the loops can be before something gets in the way, such as a resonance or a delay.
+- It lets you try a controller in simulation before it ever drives a motor.
+- It shows what changes when the gimbal changes: a heavier camera, a different lens, a new cable harness.
+
+The model does not need to be detailed. For loop design, the useful one is usually small: an inertia, some friction, a delay, and a note about where the structure starts to misbehave. Getting those few numbers right matters more than adding terms.
+
+## The made-up gimbal
+
+Our gimbal is a pan/tilt type, shown in Figure 1. The pan motor sits on the base and turns a yoke about the vertical axis. The yoke carries the tilt motor, which turns the camera up and down. The gyro sits on the camera, so it measures the camera's own rotation.
+
+<PanTilt num={1} lang="en" caption="A generic pan/tilt gimbal. The pan axis carries everything above it, including the tilt axis and the camera, which is why the two axes are not independent." />
+
+Here are the numbers we will pretend not to know and then try to measure:
+
+| Parameter | Tilt axis | Pan axis |
+|---|---|---|
+| Inertia $J$ | 0.004 kg·m² | 0.0095 to 0.014 kg·m², depends on tilt |
+| Viscous friction $b$ | 0.02 N·m·s/rad | 0.02 N·m·s/rad |
+| Dry friction $T_c$ | 3 mN·m | 3 mN·m |
+| Torque constant $K_t$ | 0.08 N·m/A | 0.08 N·m/A |
+| Delay in the gyro path | 1 ms | 1 ms |
+| First bracket resonance | 90 Hz | not modeled |
+
+The torque constant comes from the motor's datasheet, so we treat it as known. Everything else is what the test has to find.
+
+## One axis
+
+Start with the tilt axis and hold the base still. Three things decide how the camera moves when the motor pushes it.
+
+**The motor.** A brushless motor run by a current controller gives a torque proportional to the current: $\tau_m = K_t\, i$. The current loop in the motor drive is usually much faster than anything we care about here, so we can treat current as the input and ignore the motor's electrical dynamics.
+
+**Inertia.** The camera and its bracket resist being spun up. Newton's law for rotation is $J\dot\omega = \text{sum of torques}$.
+
+**Friction.** Bearings, seals and cables resist motion in two ways. Viscous friction grows with speed, $b\,\omega$. Dry (Coulomb) friction has a roughly constant size and always opposes motion, $T_c\,\text{sign}(\omega)$. Dry friction is small, but it is the reason a gimbal axis sticks when it should be making tiny corrections.
+
+Put together:
+
+$$
+J\,\dot\omega = K_t\, i - b\,\omega - T_c\,\text{sign}(\omega).
+$$
+
+Leave out the dry friction for a moment and take the Laplace transform. From motor current to camera rate:
+
+$$
+G(s) = \frac{\omega(s)}{i(s)} = \frac{K_t}{J s + b}.
+$$
+
+That is a first-order low-pass filter with a DC gain of $K_t/b$ and a time constant of $J/b$. For our tilt axis that is 4 rad/s per amp and 0.2 s.
+
+### What the gyro actually sees
+
+The controller never sees $\omega$ directly. It sees the gyro reading, and two things sit between them.
+
+The first is **delay**. The gyro filters its output, the processor samples it, and the drive applies the new current a sample later. Together that is a pure delay $e^{-s\tau}$ of about a millisecond. It does nothing to the magnitude, but it eats phase at higher frequencies: 1 ms costs 36° at 100 Hz.
+
+The second is **structure**. The bracket that holds the gyro is not perfectly stiff. Somewhere above the loop bandwidth it bends, and the gyro reports that bending as rotation. A simple way to write this is a lightly damped second-order mode in series with the rigid model:
+
+$$
+G_{\text{gyro}}(s) = \frac{K_t}{J s + b}\; e^{-s\tau}\; \frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2}.
+$$
+
+On our gimbal $\omega_n$ is $2\pi \times 90$ rad/s and $\zeta$ is 0.04. Real structures are more complicated than one mode, but the first one is what usually limits the loop, so it is the one worth knowing.
+
+## Two axes together
+
+Now let the pan axis move too. The pan motor turns the yoke by an angle $\psi$, and the tilt motor turns the camera by $\theta$ relative to the yoke. Give the yoke an inertia $J_f$ about the pan axis, and give the camera inertias $J_x$, $J_y$ and $J_z$ about its roll, tilt and yaw axes. With the base held still, the kinetic energy is
+
+$$
+T = \tfrac12 J_f \dot\psi^2 + \tfrac12\left( J_x \dot\psi^2 \sin^2\theta + J_y \dot\theta^2 + J_z \dot\psi^2 \cos^2\theta \right).
+$$
+
+Lagrange's equations give the motion of each axis. Friction is left out here to keep them short:
+
+$$
+J_p(\theta)\,\ddot\psi + 2\,(J_x - J_z)\sin\theta\cos\theta\;\dot\theta\,\dot\psi = \tau_p,
+$$
+
+$$
+J_y\,\ddot\theta - (J_x - J_z)\sin\theta\cos\theta\;\dot\psi^2 = \tau_t,
+$$
+
+with the pan inertia
+
+$$
+J_p(\theta) = J_f + J_x \sin^2\theta + J_z \cos^2\theta.
+$$
+
+These equations show three ways the axes affect each other.
+
+**The pan inertia depends on the tilt angle.** A camera with a long lens has a small inertia about its own boresight ($J_x$) and a larger one about its vertical axis ($J_z$). When the camera looks straight ahead, the pan motor has to swing the long lens around; when it looks steeply down, the lens points along the pan axis and is easy to spin. On our gimbal ($J_f = 0.008$, $J_x = 0.0015$, $J_z = 0.006$ kg·m²) the pan inertia is 0.014 kg·m² at 0° tilt and 0.0095 kg·m² at 90°, a third less. A pan loop tuned at 0° tilt will be about 1.5 times faster at 90°, with less margin than you designed for.
+
+**Moving one axis puts torque on the other.** The terms with $\dot\theta\dot\psi$ and $\dot\psi^2$ are gyroscopic and centrifugal torques. They grow with the square of the rates. With the pan turning at 60°/s and the camera tilted to 45°, the tilt axis feels about 2.5 mN·m, close to its dry friction. For a gimbal that moves slowly these terms are small. For one that slews fast, they are a disturbance the loops have to reject.
+
+**Base motion is shared between axes.** When the base moves, its rotation reaches the tilt axis through the yoke, and how it does depends on the pan angle. The base rate about the tilt axis is
+
+$$
+\omega_{b,\text{tilt}} = -\omega_{bx}\sin\psi + \omega_{by}\cos\psi.
+$$
+
+With the camera pointing forward, the tilt axis fights the base's pitching. Pan it 90° to the side and the same tilt axis now fights the base's rolling. The full equations with a moving base are longer than the ones above, but this one line explains most of what you see.
+
+The usual way to deal with all this is not to build one big controller for both axes. Each axis gets its own loops, and the coupling is treated as a disturbance and a change in the plant. That works well as long as each loop is fast and its gains still behave over the whole range of inertia. The model tells you whether they do.
+
+## Identifying the tilt axis
+
+The parameters in the table are what we want to find. The test setup is simple: hold the base still, lock the pan axis or hold it with its own loop, drive the tilt motor's current, and record the current command and the gyro rate at a fixed rate. Our logs are at 2 kHz.
+
+What should the current look like? Two inputs cover most needs.
+
+### Steps: friction first
+
+A current step spins the axis up until friction balances the motor torque. The steady rate gives the friction, and the time it takes to get there gives the inertia. The tempting shortcut is $b = K_t\, i / \omega$ from one step. Here is what that gives at three current levels:
+
+| Current | Steady rate | $K_t\, i / \omega$ |
+|---|---|---|
+| 0.1 A | 14.2 °/s | 0.0322 |
+| 0.2 A | 37.0 °/s | 0.0248 |
+| 0.3 A | 59.7 °/s | 0.0230 |
+
+Three steps, three different answers, and none of them is the true 0.02. The shortcut assumes all the friction is viscous. Dry friction adds a constant torque on top, which looks like a large $b$ at low speed and a smaller one at high speed.
+
+The fix is to use the steps together. At steady state $K_t\, i = b\,\omega + T_c$, which is a straight line in $\omega$. Fit the line through the three points: the slope is $b$ and the intercept is $T_c$. That gives $b = 0.0201$ N·m·s/rad and $T_c = 3.0$ mN·m, both very close to the truth.
+
+Steps need room. The tilt axis turns by more than 50° during the largest one, so on real hardware you keep them short and stay clear of the end stops.
+
+### A chirp: the frequency response
+
+Steps say little about what happens at 20 Hz or 90 Hz, which is where the loop will live. For that, drive the motor with a **chirp**: a sine wave whose frequency sweeps slowly from low to high. Ours sweeps from 0.5 Hz to 300 Hz in 30 seconds, with an amplitude of 0.4 A. A pseudo-random binary sequence (PRBS) is a common alternative; it excites all frequencies at once and is easier to keep small.
+
+From the current $i$ and the gyro rate $g$, the frequency response is estimated by averaging over overlapping segments of the record:
+
+$$
+\hat G(j\omega) = \frac{S_{gi}(j\omega)}{S_{ii}(\omega)},
+$$
+
+where $S_{ii}$ is the power spectrum of the current and $S_{gi}$ the cross-spectrum between gyro and current. Averaging reduces the effect of noise. The **coherence**, a number between 0 and 1, says how much of the gyro signal at each frequency is explained by the current. Points with low coherence are mostly noise and should not be trusted.
+
+### Fitting the model
+
+Now fit the first-order model with delay, $K_t\,e^{-s\tau}/(Js + b)$, to the measured points from 0.5 to 20 Hz. There is a small trick that makes this easy. For a fixed delay $\tau$, rearrange the model:
+
+$$
+\frac{K_t}{\hat G(j\omega)\,e^{j\omega\tau}} = J\,(j\omega) + b.
+$$
+
+The right side is linear in $J$ and $b$, so every measured frequency gives one linear equation, and ordinary least squares solves them all at once. Repeat for a range of delays and keep the one that fits best.
+
+The first try gives $J = 0.0039$, $b = 0.0280$ and a delay of 0 ms. The inertia is fine. The friction is 40% too high and the delay has disappeared. Dry friction is again the cause: during the chirp the rate passes through zero twice per cycle, and each time the axis briefly sticks. To a linear fit, that looks like extra damping, and the phase it adds hides the delay.
+
+The answer is to cancel the dry friction during the test. We already know $T_c$ from the steps, so the drive adds a small current $T_c\,\text{sign}(g)/K_t$ in the direction the gyro says the axis is turning. (A smooth version of the sign function avoids chattering around zero.) The fit uses the commanded chirp as its input, so what it sees is the axis with its dry friction removed. The second try gives $J = 0.0039$, $b = 0.0191$ and a delay of 1.0 ms, close to the truth on all three.
+
+Figure 2 shows the measured response and the fitted model.
+
+<IdBode num={2} lang="en" />
+
+Below 20 Hz the two curves lie on top of each other. Above that, the measurement rises to a peak near 90 Hz and its phase falls away quickly. That is the bracket mode, and the first-order model knows nothing about it. You do not need to fit it to use it. What matters for the next article is where it is: a rate loop on this axis should cross over well below 90 Hz, or use a notch filter to step around it.
+
+## The pan axis at two tilt angles
+
+The same chirp on the pan axis, run twice with the tilt axis held at different angles, shows the coupling from earlier in numbers:
+
+| Tilt angle | Fitted pan inertia | True value |
+|---|---|---|
+| 0° | 0.0137 kg·m² | 0.0140 kg·m² |
+| 60° | 0.0104 kg·m² | 0.0106 kg·m² |
+
+The test finds the change, and its size matches the formula for $J_p(\theta)$. On a real gimbal you would repeat the measurement at a few tilt angles and design the pan loop for the whole range, or schedule its gains with the tilt angle.
+
+## The code
+
+The script below runs every test in this article on the made-up gimbal. It only needs NumPy. The function `run` is the simulated hardware; everything after it is what you would do with real logs.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(1)
+
+# ---- The made-up gimbal. In a real test you would not know these. ----
+KT    = 0.08     # N*m/A, motor torque constant (from the datasheet: assumed known)
+B     = 0.02     # N*m*s/rad, viscous friction (bearings, cable drag)
+TC    = 0.003    # N*m, dry (Coulomb) friction
+DELAY = 0.001    # s, sampling and filtering delay in the gyro path
+FN, ZETA = 90.0, 0.04          # Hz, flex of the bracket the gyro sits on
+NOISE = np.radians(0.05)       # rad/s rms gyro noise
+FS_SIM, FS = 20000, 2000       # simulation rate, logging rate (Hz)
+
+def run(current, T, J, comp=0.0):
+    """Drive one axis with motor current(t) for T seconds.
+    comp: dry-friction compensation added from the measured rate (N*m).
+    Returns logged time, commanded current and gyro rate."""
+    dt, n = 1/FS_SIM, int(T*FS_SIM)
+    t = np.arange(n)*dt
+    i_cmd = current(t)
+    w = x1 = x2 = 0.0
+    wn = 2*np.pi*FN
+    d = int(DELAY*FS_SIM)
+    gyro = np.zeros(n)
+    for k in range(n):
+        g_meas = gyro[k-d] if k >= d else 0.0
+        i = i_cmd[k] + comp*np.tanh(g_meas/0.02)/KT   # optional friction feedforward
+        torque = KT*i - B*w - TC*np.tanh(w/0.002)
+        w += torque/J*dt
+        x2 += (wn*wn*(w - x1) - 2*ZETA*wn*x2)*dt      # bracket mode
+        x1 += x2*dt
+        gyro[k] = x1
+    gyro = np.concatenate([np.zeros(d), gyro[:-d]])
+    s = FS_SIM//FS
+    return t[::s], i_cmd[::s], gyro[::s] + NOISE*rng.standard_normal(n//s)
+
+def freq_response(u, y, nseg=8192):
+    """Averaged estimate H = Syu/Suu and coherence (Hann window, 50% overlap)."""
+    win, Suu, Syy, Syu = np.hanning(nseg), 0, 0, 0
+    for k in range(0, len(u) - nseg + 1, nseg//2):
+        U, Y = np.fft.rfft(win*u[k:k+nseg]), np.fft.rfft(win*y[k:k+nseg])
+        Suu, Syy, Syu = Suu + abs(U)**2, Syy + abs(Y)**2, Syu + Y*np.conj(U)
+    return np.fft.rfftfreq(nseg, 1/FS), Syu/Suu, abs(Syu)**2/(Suu*Syy)
+
+def fit_first_order(f, H, coh, fmax=20.0):
+    """Fit H = KT*exp(-s*tau)/(J*s + b). For a fixed tau, KT/(H*exp(s*tau)) = J*s + b
+    is linear in J and b, so try a range of delays and keep the best."""
+    use = (f > 0.5) & (f < fmax) & (coh > 0.9)
+    s, Hu, best = 2j*np.pi*f[use], H[use], None
+    for tau in np.arange(0, 0.004, 0.0001):
+        z = KT/(Hu*np.exp(s*tau))
+        A = np.vstack([np.column_stack([s.real, np.ones(s.size)]),
+                       np.column_stack([s.imag, np.zeros(s.size)])])
+        (J, b), *_ = np.linalg.lstsq(A, np.concatenate([z.real, z.imag]), rcond=None)
+        err = np.sum(abs(Hu - KT*np.exp(-s*tau)/(J*s + b))**2)
+        if best is None or err < best[0]:
+            best = (err, J, b, tau)
+    return best[1:]
+
+def chirp(amp, f0=0.5, f1=300.0, T=30.0):
+    k = np.log(f1/f0)/T
+    return lambda t: amp*np.sin(2*np.pi*f0*(np.exp(k*t) - 1)/k)
+
+J_TILT = 0.004
+
+# 1) Current steps: the steady rate tells you friction.
+print("Tilt axis, current steps:")
+rates, torques = [], []
+for amp in [0.1, 0.2, 0.3]:
+    t, i, g = run(lambda t: amp*(t > 0.1), 1.2, J_TILT)
+    w = g[t > 1.0].mean()
+    rates.append(w); torques.append(KT*amp)
+    print(f"  {amp:.1f} A -> {np.degrees(w):5.1f} deg/s, naive b = KT*i/w = {KT*amp/w:.4f}")
+b_step, tc_step = np.polyfit(rates, torques, 1)      # torque = b*w + Tc
+print(f"  line fit: b = {b_step:.4f} N*m*s/rad, dry friction = {tc_step*1000:.1f} mN*m")
+
+# 2) A chirp, without and with dry-friction compensation.
+for comp in [0.0, tc_step]:
+    t, i, g = run(chirp(0.4), 30.0, J_TILT, comp)
+    f, H, coh = freq_response(i, g)
+    J, b, tau = fit_first_order(f, H, coh)
+    label = "no compensation  " if comp == 0 else "with compensation"
+    if comp:   # keep this run for the MATLAB example
+        np.savetxt("tilt_chirp.csv", np.column_stack([t, i, g]), delimiter=",")
+    print(f"Tilt chirp, {label}: J = {J:.4f}, b = {b:.4f}, delay = {tau*1000:.1f} ms")
+band = (f > 40) & (f < 200)
+print(f"  biggest bump above 40 Hz: {f[band][np.argmax(abs(H[band]))]:.0f} Hz")
+
+# 3) The pan axis carries the tilt axis, so its inertia depends on the tilt angle.
+J_FRAME, J_ROLL, J_YAW = 0.008, 0.0015, 0.006      # kg*m^2
+for tilt_deg in [0, 60]:
+    th = np.radians(tilt_deg)
+    J_pan = J_FRAME + J_ROLL*np.sin(th)**2 + J_YAW*np.cos(th)**2
+    t, i, g = run(chirp(0.6), 30.0, J_pan, tc_step)
+    f, H, coh = freq_response(i, g)
+    J, b, tau = fit_first_order(f, H, coh)
+    print(f"Pan chirp, tilt {tilt_deg:2d} deg: J = {J:.4f} (true {J_pan:.4f})")
+
+```
+
+It prints:
+
+```text
+Tilt axis, current steps:
+  0.1 A ->  14.2 deg/s, naive b = KT*i/w = 0.0322
+  0.2 A ->  37.0 deg/s, naive b = KT*i/w = 0.0248
+  0.3 A ->  59.7 deg/s, naive b = KT*i/w = 0.0230
+  line fit: b = 0.0201 N*m*s/rad, dry friction = 3.0 mN*m
+Tilt chirp, no compensation  : J = 0.0039, b = 0.0280, delay = 0.0 ms
+Tilt chirp, with compensation: J = 0.0039, b = 0.0191, delay = 1.0 ms
+  biggest bump above 40 Hz: 90 Hz
+Pan chirp, tilt  0 deg: J = 0.0137 (true 0.0140)
+Pan chirp, tilt 60 deg: J = 0.0104 (true 0.0106)
+```
+
+The script also saves the compensated tilt chirp as `tilt_chirp.csv` (time, current, gyro rate). If you have MATLAB with the System Identification Toolbox, the same fit is a few lines. I have not run this MATLAB version myself; the Python script above is the one whose output is shown.
+
+```matlab
+d  = readmatrix('tilt_chirp.csv');          % time (s), current (A), gyro (rad/s)
+Ts = d(2,1) - d(1,1);
+data = iddata(d(:,3), d(:,2), Ts);
+
+opt = tfestOptions('WeightingFilter', [2*pi*0.5 2*pi*20]);  % fit 0.5 to 20 Hz
+sys = tfest(data, 1, 0, NaN, opt);          % one pole, no zero, delay estimated
+
+Kt = 0.08;
+[num, den] = tfdata(sys, 'v');
+J = Kt/num(end)                             % model is (Kt/J)/(s + b/J)
+b = den(end)*J
+tau = sys.IODelay
+
+G = spa(data, 400);                         % non-parametric estimate to compare
+bode(G, sys, {2*pi*0.5, 2*pi*150}), grid on
+```
+
+## What the model is for
+
+We now have a small model of each axis: an inertia, viscous and dry friction, a delay, and the frequency where the structure starts to bend. For the pan axis we also know how much the inertia moves with the tilt angle. That is enough to design the loops properly, which is what the next article does: a rate loop inside a position loop, tuned on this model and checked against the bracket mode.
+
+A few habits make the measurement worth trusting on real hardware. Keep the test amplitude small enough to stay away from current and travel limits, but large enough that the gyro signal is well above its noise. Look at the coherence before believing any point. Measure friction separately, because it hides in everything else. And repeat the test after anything mechanical changes: a new camera, a new lens, new cables.
+
+<KeyTakeaways lang="en">
+- For loop design, one gimbal axis is well described by an inertia, viscous and dry friction, a delay, and the first structural resonance.
+- On a pan/tilt gimbal the pan inertia changes with the tilt angle, moving one axis puts torque on the other, and base motion is shared between the axes depending on the pan angle.
+- A single current step gives the wrong friction because dry friction looks like extra damping. Several steps and a straight-line fit separate the two.
+- A chirp and an averaged cross-spectrum give the frequency response. Check the coherence, and cancel the dry friction during the test, or the fit will overestimate damping and miss the delay.
+- Fit a simple model where it holds and note where it stops holding. The resonance it misses is exactly what limits the loop.
+</KeyTakeaways>

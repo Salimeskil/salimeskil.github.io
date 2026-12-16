@@ -1,0 +1,46 @@
+---
+// A generic two-axis pan/tilt gimbal: the pan axis carries the yoke, the yoke carries the tilt axis and the camera.
+// Drawn in the text colour, amber for the rotation axes.
+import { t, type Lang } from '../../i18n';
+interface Props { lang?: Lang; num?: number; caption?: string }
+const { lang = 'en', num, caption } = Astro.props;
+const L = lang === 'tr'
+  ? { base: 'gövde', pan: 'pan motoru', tilt: 'tilt motoru', yoke: 'çatal (pan ile döner)', cam: 'kamera', gyro: 'jiroskop', panAx: 'pan ekseni, ψ', tiltAx: 'tilt ekseni, θ', aria: 'İki eksenli gimbal: gövdeye bağlı pan motoru çatalı döndürür, çatal tilt motorunu ve kamerayı taşır, jiroskop kameranın üstündedir' }
+  : { base: 'base', pan: 'pan motor', tilt: 'tilt motor', yoke: 'yoke (turns with pan)', cam: 'camera', gyro: 'gyro', panAx: 'pan axis, ψ', tiltAx: 'tilt axis, θ', aria: 'Two-axis gimbal: a pan motor on the base turns the yoke, the yoke carries the tilt motor and the camera, and the gyro sits on the camera' };
+---
+<figure class="dg">
+  <svg viewBox="0 0 640 300" role="img" aria-label={L.aria}>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+      <rect x="170" y="262" width="300" height="16"/>
+      <rect x="290" y="226" width="60" height="36"/>
+      <path d="M200 120 V206 H440 V120"/>
+      <rect x="296" y="206" width="48" height="20"/>
+      <rect x="180" y="104" width="40" height="40"/>
+      <rect x="236" y="96" width="148" height="56" rx="4"/>
+      <path d="M384 106 L428 96 V152 L384 142"/>
+      <rect x="252" y="80" width="26" height="16"/>
+    </g>
+    <g fill="none" stroke="var(--amber)" stroke-width="1.4">
+      <line x1="320" y1="290" x2="320" y2="22" stroke-dasharray="6 4"/>
+      <line x1="150" y1="124" x2="500" y2="124" stroke-dasharray="6 4"/>
+      <path d="M296 34 A30 9 0 1 0 344 34"/>
+      <path d="M152 104 A24 24 0 0 0 152 144"/>
+    </g>
+    <g fill="var(--amber)"><path d="M344 34 l-9 -5 l1 9z"/><path d="M152 144 l-5 -8 l9 1z"/></g>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="13">
+      <text x="480" y="275">{L.base}</text>
+      <text x="360" y="249">{L.pan}</text>
+      <text x="40" y="96">{L.tilt}</text>
+      <line x1="112" y1="100" x2="178" y2="114" stroke="currentColor" stroke-width="1"/>
+      <text x="452" y="186">{L.yoke}</text>
+      <text x="250" y="130">{L.cam}</text>
+      <text x="284" y="76">{L.gyro}</text>
+      <text x="330" y="16" fill="var(--amber)">{L.panAx}</text>
+      <text x="508" y="128" fill="var(--amber)">{L.tiltAx}</text>
+    </g>
+  </svg>
+  {caption && <figcaption>{num !== undefined && <b>{t(lang).figure} {num}. </b>}{caption}</figcaption>}
+</figure>
+<style>
+.dg svg{width:100%;height:auto;display:block;color:var(--ink)}
+</style>

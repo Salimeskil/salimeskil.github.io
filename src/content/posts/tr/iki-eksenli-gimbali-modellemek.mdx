@@ -1,0 +1,343 @@
+---
+title: "İki eksenli bir gimbali modellemek (ve simülasyondan sistem tanıma)"
+description: "Bir pan/tilt gimbalin denklemleri, iki eksenini birbirine bağlayan etkiler ve atalet, sürtünme ile gecikmenin bir testten nasıl ölçüleceği. Kendiniz çalıştırabileceğiniz bir simülasyonla."
+lang: tr
+translationKey: modeling-a-2-axis-gimbal
+urlSlug: iki-eksenli-gimbali-modellemek
+date: 2026-12-16
+tags: ["gimbal", "modelleme", "sistem tanıma"]
+draft: false
+---
+import PanTilt from '../../../components/diagrams/PanTilt.astro';
+import IdBode from '../../../components/diagrams/IdBode.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+[İlk yazıda](/tr/articles/gimbal-kamerayi-nasil-sabit-tutar/) tek bir gimbal ekseni için tek bir denklem kullandık ve içindeki sayıları bildiğimizi varsaydık. Bu yazı o sayıların nereden geldiğiyle ilgili. İki eksenli bir gimbalin modelini yazacağız, eksenleri birbirine neyin bağladığını göreceğiz ve sonra bir eksenin parametrelerini tezgâhta yapacağınız gibi ölçeceğiz: motoru sür, jiroskobu kaydet, modeli uydur.
+
+Yine gimbal uydurma. Arkasında gerçek bir donanım yok; "ölçümler" bu uydurma gimbalin simülasyonundan geliyor, yani yazıdaki her sayıyı kendi bilgisayarınızda yeniden üretebilirsiniz.
+
+## Model neden gerekli
+
+Bir gimbali deneme yanılmayla ayarlayabilirsiniz, birçok kişi de öyle yapıyor. Model bu işin çoğunu kısaltır ve deneme yanılmanın yapamayacağı birkaç şey yapar:
+
+- Döngülerin, önüne bir rezonans ya da gecikme çıkmadan ne kadar hızlı olabileceğini söyler.
+- Kontrolcüyü daha bir motoru sürmeden simülasyonda denemenizi sağlar.
+- Gimbal değiştiğinde neyin değiştiğini gösterir: daha ağır bir kamera, başka bir lens, yeni bir kablo demeti.
+
+Modelin ayrıntılı olması gerekmez. Döngü tasarımı için işe yarayan model genelde küçüktür: bir atalet, biraz sürtünme, bir gecikme ve yapının nerede sorun çıkarmaya başladığına dair bir not. Bu birkaç sayıyı doğru bulmak, modele terim eklemekten daha önemlidir.
+
+## Uydurma gimbal
+
+Gimbalimiz Şekil 1'deki gibi pan/tilt tipinde. Pan motoru gövdenin üstünde durur ve çatalı düşey eksen etrafında döndürür. Çatal tilt motorunu taşır; tilt motoru kamerayı aşağı yukarı çevirir. Jiroskop kameranın üstündedir, yani kameranın kendi dönüşünü ölçer.
+
+<PanTilt num={1} lang="tr" caption="Genel bir pan/tilt gimbal. Pan ekseni üstündeki her şeyi, tilt eksenini ve kamerayı da taşır; iki eksenin birbirinden bağımsız olmamasının nedeni bu." />
+
+Bilmiyormuş gibi yapıp ölçmeye çalışacağımız sayılar şunlar:
+
+| Parametre | Tilt ekseni | Pan ekseni |
+|---|---|---|
+| Atalet $J$ | 0,004 kg·m² | 0,0095 ile 0,014 kg·m² arası, tilte bağlı |
+| Viskoz sürtünme $b$ | 0,02 N·m·s/rad | 0,02 N·m·s/rad |
+| Kuru sürtünme $T_c$ | 3 mN·m | 3 mN·m |
+| Tork sabiti $K_t$ | 0,08 N·m/A | 0,08 N·m/A |
+| Jiroskop yolundaki gecikme | 1 ms | 1 ms |
+| İlk braket rezonansı | 90 Hz | modellenmedi |
+
+Tork sabiti motorun veri sayfasından geliyor, o yüzden bilindiğini kabul ediyoruz. Geri kalan her şeyi testin bulması gerekiyor.
+
+## Tek eksen
+
+Tilt ekseniyle başlayalım ve gövdeyi sabit tutalım. Motor ittiğinde kameranın nasıl hareket edeceğini üç şey belirler.
+
+**Motor.** Bir akım kontrolcüsüyle sürülen fırçasız motor, akımla orantılı tork üretir: $\tau_m = K_t\, i$. Motor sürücüsündeki akım döngüsü burada ilgilendiğimiz her şeyden çok daha hızlıdır; bu yüzden girişi akım kabul edip motorun elektriksel dinamiğini yok sayabiliriz.
+
+**Atalet.** Kamera ve braketi döndürülmeye direnir. Dönme için Newton yasası $J\dot\omega = \text{torkların toplamı}$.
+
+**Sürtünme.** Rulmanlar, contalar ve kablolar harekete iki şekilde direnir. Viskoz sürtünme hızla büyür: $b\,\omega$. Kuru (Coulomb) sürtünmenin büyüklüğü kabaca sabittir ve her zaman harekete karşı koyar: $T_c\,\text{sign}(\omega)$. Kuru sürtünme küçüktür ama bir gimbal ekseninin minik düzeltmeler yapması gerekirken takılmasının nedeni odur.
+
+Hepsi bir arada:
+
+$$
+J\,\dot\omega = K_t\, i - b\,\omega - T_c\,\text{sign}(\omega).
+$$
+
+Kuru sürtünmeyi bir an için dışarıda bırakıp Laplace dönüşümünü alalım. Motor akımından kamera hızına:
+
+$$
+G(s) = \frac{\omega(s)}{i(s)} = \frac{K_t}{J s + b}.
+$$
+
+Bu, DC kazancı $K_t/b$ ve zaman sabiti $J/b$ olan birinci dereceden bir alçak geçiren süzgeç. Tilt eksenimiz için amper başına 4 rad/s ve 0,2 s.
+
+### Jiroskobun gerçekte gördüğü
+
+Kontrolcü $\omega$'yı doğrudan hiç görmez. Jiroskop okumasını görür ve ikisinin arasında iki şey vardır.
+
+Birincisi **gecikme**. Jiroskop çıkışını süzer, işlemci onu örnekler ve sürücü yeni akımı bir örnek sonra uygular. Hepsi birlikte yaklaşık bir milisaniyelik saf bir gecikme eder: $e^{-s\tau}$. Genliğe dokunmaz ama yüksek frekanslarda fazı yer: 1 ms, 100 Hz'de 36° götürür.
+
+İkincisi **yapı**. Jiroskobu tutan braket tam rijit değildir. Döngü bant genişliğinin bir yerde üstünde eğilir ve jiroskop bu eğilmeyi dönüş olarak bildirir. Bunu yazmanın basit bir yolu, rijit modele seri bağlı, az sönümlü ikinci dereceden bir mod eklemek:
+
+$$
+G_{\text{jiro}}(s) = \frac{K_t}{J s + b}\; e^{-s\tau}\; \frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2}.
+$$
+
+Gimbalimizde $\omega_n$, $2\pi \times 90$ rad/s ve $\zeta$ 0,04. Gerçek yapılar tek bir moddan daha karmaşıktır, ama döngüyü genelde ilk mod sınırlar; bilmeye değer olan da o.
+
+## İki eksen birlikte
+
+Şimdi pan eksenini de serbest bırakalım. Pan motoru çatalı $\psi$ açısı kadar, tilt motoru da kamerayı çatala göre $\theta$ kadar döndürüyor. Çatalın pan ekseni etrafındaki ataleti $J_f$, kameranın roll, tilt ve yaw eksenleri etrafındaki ataletleri de $J_x$, $J_y$ ve $J_z$ olsun. Gövde sabitken kinetik enerji:
+
+$$
+T = \tfrac12 J_f \dot\psi^2 + \tfrac12\left( J_x \dot\psi^2 \sin^2\theta + J_y \dot\theta^2 + J_z \dot\psi^2 \cos^2\theta \right).
+$$
+
+Lagrange denklemleri her eksenin hareketini verir. Kısa kalsınlar diye sürtünmeyi burada dışarıda bırakıyorum:
+
+$$
+J_p(\theta)\,\ddot\psi + 2\,(J_x - J_z)\sin\theta\cos\theta\;\dot\theta\,\dot\psi = \tau_p,
+$$
+
+$$
+J_y\,\ddot\theta - (J_x - J_z)\sin\theta\cos\theta\;\dot\psi^2 = \tau_t,
+$$
+
+pan ataleti de şöyle:
+
+$$
+J_p(\theta) = J_f + J_x \sin^2\theta + J_z \cos^2\theta.
+$$
+
+Bu denklemler eksenlerin birbirini üç şekilde etkilediğini gösteriyor.
+
+**Pan ataleti tilt açısına bağlı.** Uzun lensli bir kameranın kendi bakış ekseni etrafındaki ataleti ($J_x$) küçük, düşey ekseni etrafındaki ataleti ($J_z$) daha büyüktür. Kamera düz ileri bakarken pan motoru uzun lensi savurmak zorundadır; kamera dik aşağı bakarken lens pan ekseni boyunca durur ve döndürmesi kolaydır. Gimbalimizde ($J_f = 0{,}008$, $J_x = 0{,}0015$, $J_z = 0{,}006$ kg·m²) pan ataleti 0° tiltte 0,014 kg·m², 90°'de 0,0095 kg·m², yani üçte bir daha az. 0° tiltte ayarlanmış bir pan döngüsü 90°'de yaklaşık 1,5 kat daha hızlı olur ve tasarladığınızdan daha az paya sahip kalır.
+
+**Bir ekseni döndürmek diğerine tork uygular.** $\dot\theta\dot\psi$ ve $\dot\psi^2$ içeren terimler jiroskopik ve merkezkaç torklar. Hızların karesiyle büyürler. Pan 60°/s ile dönerken ve kamera 45° eğikken tilt ekseni yaklaşık 2,5 mN·m hisseder; bu, kuru sürtünmesine yakın. Yavaş hareket eden bir gimbal için bu terimler küçüktür. Hızlı dönen bir gimbal için döngülerin bastırması gereken bir bozucudur.
+
+**Gövde hareketi eksenler arasında paylaşılır.** Gövde döndüğünde bu dönüş çatal üzerinden tilt eksenine ulaşır; nasıl ulaştığı da pan açısına bağlıdır. Gövdenin tilt ekseni etrafındaki hızı:
+
+$$
+\omega_{b,\text{tilt}} = -\omega_{bx}\sin\psi + \omega_{by}\cos\psi.
+$$
+
+Kamera ileri bakarken tilt ekseni gövdenin yunuslamasıyla uğraşır. Kamerayı 90° yana çevirin, aynı tilt ekseni artık gövdenin yalpasıyla uğraşır. Hareketli gövdeyle tam denklemler yukarıdakilerden uzundur, ama gördüğünüz şeyin çoğunu bu tek satır açıklar.
+
+Bunlarla başa çıkmanın olağan yolu iki eksen için tek büyük bir kontrolcü kurmak değildir. Her eksenin kendi döngüleri olur ve bağlaşım bir bozucu ve sistemdeki bir değişim olarak ele alınır. Her döngü hızlı olduğu ve kazançları atalet aralığının tamamında düzgün davrandığı sürece bu iyi çalışır. Model size davranıp davranmadığını söyler.
+
+## Tilt eksenini tanımak
+
+Tablodaki parametreler bulmak istediklerimiz. Test düzeneği basit: gövdeyi sabit tut, pan eksenini kilitle ya da kendi döngüsüyle tut, tilt motorunun akımını sür, akım komutunu ve jiroskop hızını sabit bir hızda kaydet. Bizim kayıtlarımız 2 kHz'de.
+
+Akım nasıl olmalı? İki giriş çoğu ihtiyacı karşılar.
+
+### Basamaklar: önce sürtünme
+
+Bir akım basamağı ekseni, sürtünme motor torkunu dengeleyene kadar hızlandırır. Kararlı hız sürtünmeyi, oraya varma süresi de ataleti verir. Akla gelen kestirme yol, tek bir basamaktan $b = K_t\, i / \omega$ hesaplamak. Üç akım seviyesinde bunun verdiği sonuç:
+
+| Akım | Kararlı hız | $K_t\, i / \omega$ |
+|---|---|---|
+| 0,1 A | 14,2 °/s | 0,0322 |
+| 0,2 A | 37,0 °/s | 0,0248 |
+| 0,3 A | 59,7 °/s | 0,0230 |
+
+Üç basamak, üç farklı cevap ve hiçbiri gerçek değer olan 0,02 değil. Kestirme yol sürtünmenin tamamının viskoz olduğunu varsayıyor. Kuru sürtünme üstüne sabit bir tork ekliyor; bu da düşük hızda büyük, yüksek hızda daha küçük bir $b$ gibi görünüyor.
+
+Çözüm basamakları birlikte kullanmak. Kararlı durumda $K_t\, i = b\,\omega + T_c$, yani $\omega$'ya göre bir doğru. Üç noktadan doğru uydurun: eğim $b$, kesişim $T_c$. Sonuç $b = 0{,}0201$ N·m·s/rad ve $T_c = 3{,}0$ mN·m; ikisi de gerçeğe çok yakın.
+
+Basamaklar yer ister. En büyüğünde tilt ekseni 50°'den fazla döner; gerçek donanımda basamakları kısa tutar ve uç durduruculardan uzak durursunuz.
+
+### Chirp: frekans cevabı
+
+Basamaklar 20 Hz'de ya da 90 Hz'de ne olduğu hakkında pek bir şey söylemez, oysa döngü tam orada yaşayacak. Bunun için motoru bir **chirp** ile sürün: frekansı alçaktan yükseğe yavaşça taranan bir sinüs. Bizimki 30 saniyede 0,5 Hz'den 300 Hz'e tarıyor, genliği 0,4 A. Sözde rastgele ikili dizi (PRBS) yaygın bir alternatif; tüm frekansları aynı anda uyarır ve küçük tutması daha kolaydır.
+
+Akım $i$ ve jiroskop hızı $g$'den frekans cevabı, kaydın örtüşen parçaları üzerinden ortalama alarak kestirilir:
+
+$$
+\hat G(j\omega) = \frac{S_{gi}(j\omega)}{S_{ii}(\omega)}.
+$$
+
+Burada $S_{ii}$ akımın güç spektrumu, $S_{gi}$ jiroskopla akım arasındaki çapraz spektrum. Ortalama almak gürültünün etkisini azaltır. 0 ile 1 arasında bir sayı olan **koherans**, her frekansta jiroskop sinyalinin ne kadarının akımla açıklandığını söyler. Koheransı düşük noktalar çoğunlukla gürültüdür ve onlara güvenilmez.
+
+### Modeli uydurmak
+
+Şimdi gecikmeli birinci dereceden modeli, $K_t\,e^{-s\tau}/(Js + b)$, 0,5 ile 20 Hz arasındaki ölçülen noktalara uyduralım. Bunu kolaylaştıran küçük bir hile var. Sabit bir $\tau$ gecikmesi için modeli yeniden düzenleyin:
+
+$$
+\frac{K_t}{\hat G(j\omega)\,e^{j\omega\tau}} = J\,(j\omega) + b.
+$$
+
+Sağ taraf $J$ ve $b$'ye göre doğrusal; yani ölçülen her frekans bir doğrusal denklem verir ve sıradan en küçük kareler hepsini birden çözer. Bunu bir dizi gecikme için tekrarlayın ve en iyi uyanı seçin.
+
+İlk deneme $J = 0{,}0039$, $b = 0{,}0280$ ve 0 ms gecikme veriyor. Atalet doğru. Sürtünme %40 fazla ve gecikme kaybolmuş. Neden yine kuru sürtünme: chirp sırasında hız her periyotta iki kez sıfırdan geçiyor ve eksen her seferinde kısa bir an takılıyor. Doğrusal bir uydurma bunu fazladan sönüm olarak görüyor, eklediği faz da gecikmeyi saklıyor.
+
+Çözüm, test sırasında kuru sürtünmeyi iptal etmek. $T_c$'yi basamaklardan zaten biliyoruz; sürücü, jiroskobun eksenin döndüğünü söylediği yönde küçük bir $T_c\,\text{sign}(g)/K_t$ akımı ekliyor. (İşaret fonksiyonunun yumuşatılmış bir hali sıfır çevresinde titremeyi önler.) Uydurma girdi olarak komut verilen chirp'i kullanıyor; böylece gördüğü şey kuru sürtünmesi alınmış eksen oluyor. İkinci deneme $J = 0{,}0039$, $b = 0{,}0191$ ve 1,0 ms gecikme veriyor; üçü de gerçeğe yakın.
+
+Şekil 2 ölçülen cevabı ve uydurulan modeli gösteriyor.
+
+<IdBode num={2} lang="tr" />
+
+20 Hz'in altında iki eğri üst üste. Üstünde ölçüm 90 Hz civarında bir tepeye çıkıyor ve fazı hızla düşüyor. Bu braket modu ve birinci dereceden model ondan habersiz. Kullanmak için onu uydurmanız gerekmiyor. Bir sonraki yazı için önemli olan yeri: bu eksendeki bir hız döngüsünün kesim frekansı 90 Hz'in epey altında kalmalı ya da etrafından dolaşmak için bir çentik süzgeci kullanmalı.
+
+## İki farklı tilt açısında pan ekseni
+
+Aynı chirp'i pan ekseninde, tilt ekseni iki farklı açıda tutularak iki kez çalıştırınca daha önceki bağlaşım sayılarla görünüyor:
+
+| Tilt açısı | Uydurulan pan ataleti | Gerçek değer |
+|---|---|---|
+| 0° | 0,0137 kg·m² | 0,0140 kg·m² |
+| 60° | 0,0104 kg·m² | 0,0106 kg·m² |
+
+Test değişimi buluyor ve büyüklüğü $J_p(\theta)$ formülüyle uyuşuyor. Gerçek bir gimbalde ölçümü birkaç tilt açısında tekrarlar ve pan döngüsünü tüm aralık için tasarlarsınız ya da kazançlarını tilt açısına göre programlarsınız.
+
+## Kod
+
+Aşağıdaki betik bu yazıdaki her testi uydurma gimbal üzerinde çalıştırıyor. Yalnızca NumPy gerekiyor. `run` fonksiyonu simüle edilen donanım; ondan sonraki her şey gerçek kayıtlarla da yapacağınız şey. Kod yorumları İngilizce sürümle aynı kalsın diye İngilizce bırakıldı.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(1)
+
+# ---- The made-up gimbal. In a real test you would not know these. ----
+KT    = 0.08     # N*m/A, motor torque constant (from the datasheet: assumed known)
+B     = 0.02     # N*m*s/rad, viscous friction (bearings, cable drag)
+TC    = 0.003    # N*m, dry (Coulomb) friction
+DELAY = 0.001    # s, sampling and filtering delay in the gyro path
+FN, ZETA = 90.0, 0.04          # Hz, flex of the bracket the gyro sits on
+NOISE = np.radians(0.05)       # rad/s rms gyro noise
+FS_SIM, FS = 20000, 2000       # simulation rate, logging rate (Hz)
+
+def run(current, T, J, comp=0.0):
+    """Drive one axis with motor current(t) for T seconds.
+    comp: dry-friction compensation added from the measured rate (N*m).
+    Returns logged time, commanded current and gyro rate."""
+    dt, n = 1/FS_SIM, int(T*FS_SIM)
+    t = np.arange(n)*dt
+    i_cmd = current(t)
+    w = x1 = x2 = 0.0
+    wn = 2*np.pi*FN
+    d = int(DELAY*FS_SIM)
+    gyro = np.zeros(n)
+    for k in range(n):
+        g_meas = gyro[k-d] if k >= d else 0.0
+        i = i_cmd[k] + comp*np.tanh(g_meas/0.02)/KT   # optional friction feedforward
+        torque = KT*i - B*w - TC*np.tanh(w/0.002)
+        w += torque/J*dt
+        x2 += (wn*wn*(w - x1) - 2*ZETA*wn*x2)*dt      # bracket mode
+        x1 += x2*dt
+        gyro[k] = x1
+    gyro = np.concatenate([np.zeros(d), gyro[:-d]])
+    s = FS_SIM//FS
+    return t[::s], i_cmd[::s], gyro[::s] + NOISE*rng.standard_normal(n//s)
+
+def freq_response(u, y, nseg=8192):
+    """Averaged estimate H = Syu/Suu and coherence (Hann window, 50% overlap)."""
+    win, Suu, Syy, Syu = np.hanning(nseg), 0, 0, 0
+    for k in range(0, len(u) - nseg + 1, nseg//2):
+        U, Y = np.fft.rfft(win*u[k:k+nseg]), np.fft.rfft(win*y[k:k+nseg])
+        Suu, Syy, Syu = Suu + abs(U)**2, Syy + abs(Y)**2, Syu + Y*np.conj(U)
+    return np.fft.rfftfreq(nseg, 1/FS), Syu/Suu, abs(Syu)**2/(Suu*Syy)
+
+def fit_first_order(f, H, coh, fmax=20.0):
+    """Fit H = KT*exp(-s*tau)/(J*s + b). For a fixed tau, KT/(H*exp(s*tau)) = J*s + b
+    is linear in J and b, so try a range of delays and keep the best."""
+    use = (f > 0.5) & (f < fmax) & (coh > 0.9)
+    s, Hu, best = 2j*np.pi*f[use], H[use], None
+    for tau in np.arange(0, 0.004, 0.0001):
+        z = KT/(Hu*np.exp(s*tau))
+        A = np.vstack([np.column_stack([s.real, np.ones(s.size)]),
+                       np.column_stack([s.imag, np.zeros(s.size)])])
+        (J, b), *_ = np.linalg.lstsq(A, np.concatenate([z.real, z.imag]), rcond=None)
+        err = np.sum(abs(Hu - KT*np.exp(-s*tau)/(J*s + b))**2)
+        if best is None or err < best[0]:
+            best = (err, J, b, tau)
+    return best[1:]
+
+def chirp(amp, f0=0.5, f1=300.0, T=30.0):
+    k = np.log(f1/f0)/T
+    return lambda t: amp*np.sin(2*np.pi*f0*(np.exp(k*t) - 1)/k)
+
+J_TILT = 0.004
+
+# 1) Current steps: the steady rate tells you friction.
+print("Tilt axis, current steps:")
+rates, torques = [], []
+for amp in [0.1, 0.2, 0.3]:
+    t, i, g = run(lambda t: amp*(t > 0.1), 1.2, J_TILT)
+    w = g[t > 1.0].mean()
+    rates.append(w); torques.append(KT*amp)
+    print(f"  {amp:.1f} A -> {np.degrees(w):5.1f} deg/s, naive b = KT*i/w = {KT*amp/w:.4f}")
+b_step, tc_step = np.polyfit(rates, torques, 1)      # torque = b*w + Tc
+print(f"  line fit: b = {b_step:.4f} N*m*s/rad, dry friction = {tc_step*1000:.1f} mN*m")
+
+# 2) A chirp, without and with dry-friction compensation.
+for comp in [0.0, tc_step]:
+    t, i, g = run(chirp(0.4), 30.0, J_TILT, comp)
+    f, H, coh = freq_response(i, g)
+    J, b, tau = fit_first_order(f, H, coh)
+    label = "no compensation  " if comp == 0 else "with compensation"
+    if comp:   # keep this run for the MATLAB example
+        np.savetxt("tilt_chirp.csv", np.column_stack([t, i, g]), delimiter=",")
+    print(f"Tilt chirp, {label}: J = {J:.4f}, b = {b:.4f}, delay = {tau*1000:.1f} ms")
+band = (f > 40) & (f < 200)
+print(f"  biggest bump above 40 Hz: {f[band][np.argmax(abs(H[band]))]:.0f} Hz")
+
+# 3) The pan axis carries the tilt axis, so its inertia depends on the tilt angle.
+J_FRAME, J_ROLL, J_YAW = 0.008, 0.0015, 0.006      # kg*m^2
+for tilt_deg in [0, 60]:
+    th = np.radians(tilt_deg)
+    J_pan = J_FRAME + J_ROLL*np.sin(th)**2 + J_YAW*np.cos(th)**2
+    t, i, g = run(chirp(0.6), 30.0, J_pan, tc_step)
+    f, H, coh = freq_response(i, g)
+    J, b, tau = fit_first_order(f, H, coh)
+    print(f"Pan chirp, tilt {tilt_deg:2d} deg: J = {J:.4f} (true {J_pan:.4f})")
+
+```
+
+Çıktısı:
+
+```text
+Tilt axis, current steps:
+  0.1 A ->  14.2 deg/s, naive b = KT*i/w = 0.0322
+  0.2 A ->  37.0 deg/s, naive b = KT*i/w = 0.0248
+  0.3 A ->  59.7 deg/s, naive b = KT*i/w = 0.0230
+  line fit: b = 0.0201 N*m*s/rad, dry friction = 3.0 mN*m
+Tilt chirp, no compensation  : J = 0.0039, b = 0.0280, delay = 0.0 ms
+Tilt chirp, with compensation: J = 0.0039, b = 0.0191, delay = 1.0 ms
+  biggest bump above 40 Hz: 90 Hz
+Pan chirp, tilt  0 deg: J = 0.0137 (true 0.0140)
+Pan chirp, tilt 60 deg: J = 0.0104 (true 0.0106)
+```
+
+Betik, sürtünmesi iptal edilmiş tilt chirp'ini `tilt_chirp.csv` olarak da kaydediyor (zaman, akım, jiroskop hızı). MATLAB ve System Identification Toolbox'ınız varsa aynı uydurma birkaç satır. Bu MATLAB sürümünü kendim çalıştırmadım; çıktısını gösterdiğim yukarıdaki Python betiği.
+
+```matlab
+d  = readmatrix('tilt_chirp.csv');          % time (s), current (A), gyro (rad/s)
+Ts = d(2,1) - d(1,1);
+data = iddata(d(:,3), d(:,2), Ts);
+
+opt = tfestOptions('WeightingFilter', [2*pi*0.5 2*pi*20]);  % fit 0.5 to 20 Hz
+sys = tfest(data, 1, 0, NaN, opt);          % one pole, no zero, delay estimated
+
+Kt = 0.08;
+[num, den] = tfdata(sys, 'v');
+J = Kt/num(end)                             % model is (Kt/J)/(s + b/J)
+b = den(end)*J
+tau = sys.IODelay
+
+G = spa(data, 400);                         % non-parametric estimate to compare
+bode(G, sys, {2*pi*0.5, 2*pi*150}), grid on
+```
+
+## Model ne işe yarıyor
+
+Artık her eksen için küçük bir modelimiz var: bir atalet, viskoz ve kuru sürtünme, bir gecikme ve yapının eğilmeye başladığı frekans. Pan ekseni için ataletin tilt açısıyla ne kadar değiştiğini de biliyoruz. Döngüleri düzgünce tasarlamak için bu yeterli; bir sonraki yazı da bunu yapıyor: bu model üzerinde ayarlanıp braket moduna karşı kontrol edilen, konum döngüsünün içinde bir hız döngüsü.
+
+Birkaç alışkanlık, gerçek donanımda ölçümü güvenilir kılar. Test genliğini akım ve hareket sınırlarından uzak duracak kadar küçük, ama jiroskop sinyalini gürültüsünün epey üstüne çıkaracak kadar büyük tutun. Bir noktaya inanmadan önce koheransa bakın. Sürtünmeyi ayrı ölçün, çünkü her şeyin içine saklanır. Ve mekanik bir şey değiştiğinde testi tekrarlayın: yeni kamera, yeni lens, yeni kablolar.
+
+<KeyTakeaways lang="tr">
+- Döngü tasarımı için bir gimbal ekseni; bir atalet, viskoz ve kuru sürtünme, bir gecikme ve ilk yapısal rezonansla iyi tarif edilir.
+- Pan/tilt bir gimbalde pan ataleti tilt açısıyla değişir, bir ekseni döndürmek diğerine tork uygular ve gövde hareketi pan açısına göre eksenler arasında paylaşılır.
+- Tek bir akım basamağı yanlış sürtünme verir, çünkü kuru sürtünme fazladan sönüm gibi görünür. Birkaç basamak ve bir doğru uydurması ikisini ayırır.
+- Chirp ve ortalaması alınmış çapraz spektrum frekans cevabını verir. Koheransı kontrol edin ve test sırasında kuru sürtünmeyi iptal edin; yoksa uydurma sönümü fazla bulur ve gecikmeyi kaçırır.
+- Basit modeli geçerli olduğu yerde uydurun ve nerede geçerliliğini yitirdiğini not edin. Modelin kaçırdığı rezonans, döngüyü sınırlayan şeyin ta kendisi.
+</KeyTakeaways>
