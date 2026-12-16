@@ -28,6 +28,9 @@ const planned = tr ? [
   'Pointing a camera at GPS coordinates',
   'Building the gimbal controller in Simulink with standard blocks',
 ];
+// Hide planned titles that are already published.
+const published = new Set(posts.map((p) => p.data.title));
+const upcoming = planned.filter((p) => !published.has(p));
 ---
 <Base lang={lang}>
   <div class="page">
@@ -48,7 +51,7 @@ const planned = tr ? [
 
     <h2>{tr ? 'Sırada' : 'Coming up'}</h2>
     <p>{tr ? 'Kabaca haftada bir yazı, bu sırayla:' : 'Roughly one a week, in this order:'}</p>
-    <ol class="planned">{planned.map((p) => <li>{p}</li>)}</ol>
+    <ol class="planned">{upcoming.map((p) => <li>{p}</li>)}</ol>
 
     <h2>{tr ? 'Bir de' : 'Also here'}</h2>
     {tr ? (
