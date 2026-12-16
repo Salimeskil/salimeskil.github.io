@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../consts';
+import { t, lp, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const tr = lang === 'tr';
+const desc = tr
+  ? 'Salim Eskil, stabilizasyon ve hareket kontrolü üzerine çalışan bir kontrol sistemleri mühendisi.'
+  : 'Salim Eskil is a control systems engineer working mostly on stabilization and motion control.';
+---
+<Base title={s.nav.about} description={desc} lang={lang}>
+  <div class="page about">
+    <h1>{tr ? 'Hakkımda' : 'About'}</h1>
+    <img class="photo" src="/salim-eskil.jpg" alt="Salim Eskil" width="640" height="800" />
+    {tr ? (
+      <>
+        <p>Ben Salim Eskil. Kontrol sistemleri mühendisiyim, çoğunlukla stabilizasyon ve hareket kontrolü üzerine çalışıyorum.</p>
+        <p>Bu site, konuları düzgünce yazıya döktüğüm yer. Bir de Seeker Lab adında, sensörler, kameralar ve stabilizasyon üzerine kısa anlatım videoları yaptığım bir YouTube kanalım var. Bir videonun bir fikri anlatmak için birkaç dakikası oluyor. Buradaki bir yazıda ise türetmeye, koda ve işin ters gittiği kısımlara yer var.</p>
+        <p>Burada yalnızca herkese açık, ders kitabı bilgisi var. Örneklerdeki gimbal uydurma, parametreleri bana ait değil ve veriler simülasyondan geliyor. Bu sitedeki hiçbir şey gerçek bir ürünü ya da bir şirketin iç çalışmasını anlatmıyor.</p>
+        <p>Bir hata gördüyseniz ya da bir sorunuz varsa <a href={`mailto:${SITE.email}`}>{SITE.email}</a> adresine yazabilirsiniz. Seeker Lab’i <a href={SITE.youtube}>YouTube</a> ve <a href={SITE.instagram}>Instagram</a>’da da bulabilirsiniz. Bir proje için çalışmak isterseniz <a href={lp(lang, '/work-with-me/')}>buraya</a> bakın.</p>
+      </>
+    ) : (
+      <>
+        <p>I'm Salim Eskil. I work as a control systems engineer, mostly on stabilization and motion control.</p>
+        <p>This site is where I write things up properly. I also run Seeker Lab, a YouTube channel of short explainers about sensors, cameras and stabilization. A video has a few minutes to get one idea across. An article here has room for the derivation, the code, and the parts that went wrong.</p>
+        <p>Everything here is public, textbook material. The gimbal in the examples is invented, its parameters are made up, and the data is simulated. Nothing on this site describes a real product or any company's internal work.</p>
+        <p>If you spot a mistake or want to ask something, email me at <a href={`mailto:${SITE.email}`}>{SITE.email}</a>. Seeker Lab is also on <a href={SITE.youtube}>YouTube</a> and <a href={SITE.instagram}>Instagram</a>. If you have a project in mind, <a href={lp(lang, '/work-with-me/')}>this is how I work</a>.</p>
+      </>
+    )}
+  </div>
+</Base>
+<style>
+.photo{float:right;width:11rem;margin:.3rem 0 1rem 1.4rem;border-radius:2px}
+@media (max-width:520px){.photo{float:none;display:block;width:9rem;margin:0 0 1rem}}
+.about::after{content:'';display:block;clear:both}
+</style>

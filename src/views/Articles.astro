@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import { t, lp, type Lang } from '../i18n';
+import { getPosts } from '../posts';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const posts = await getPosts(lang);
+const tr = lang === 'tr';
+const intro = tr
+  ? 'Gimbal stabilizasyonu, kontrol döngüleri, sensörler ve yönlendirme üzerine yazılar, en yenisi en üstte.'
+  : 'Articles on gimbal stabilization, control loops, sensors and pointing, newest first.';
+---
+<Base title={s.nav.articles} description={intro} lang={lang}>
+  <div class="page">
+    <h1>{s.nav.articles}</h1>
+    <p>{intro} {tr ? <>Yeni yazıları <a href={lp(lang, '/rss.xml')}>RSS</a> ile takip edebilirsiniz.</> : <>There is an <a href={lp(lang, '/rss.xml')}>RSS feed</a> if you want new ones.</>}</p>
+    {posts.length ? <PostList posts={posts} lang={lang} /> : <p>{s.noPosts}</p>}
+  </div>
+</Base>

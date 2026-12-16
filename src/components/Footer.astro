@@ -1,0 +1,17 @@
+---
+import { t, lp, type Lang } from '../i18n';
+import { SITE } from '../consts';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+---
+<footer class="page foot meta">
+  <p>{s.footer}</p>
+  <p>
+    <a href={`mailto:${SITE.email}`}>{SITE.email}</a>{' · '}<a href={SITE.youtube}>YouTube</a>{' · '}<a href={SITE.instagram}>Instagram</a>{' · '}<a href={SITE.fiverr}>Fiverr</a>{' · '}<a href={lp(lang, '/rss.xml')}>RSS</a>
+  </p>
+</footer>
+<style>
+.foot{margin-top:72px;padding-top:16px;padding-bottom:40px;border-top:1px solid var(--rule)}
+.foot p{margin:0 0 6px}
+</style>

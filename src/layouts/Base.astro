@@ -1,0 +1,65 @@
+---
+import '../styles/fonts.css';
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE } from '../consts';
+import { t, otherLangPath, type Lang } from '../i18n';
+
+interface Props {
+  title?: string;
+  description?: string;
+  lang: Lang;
+  altHref?: string;
+  type?: 'website' | 'article';
+  image?: string;
+  jsonLd?: object;
+}
+const { title, description, lang, altHref, type = 'website', image = '/og-default.png', jsonLd } = Astro.props;
+const s = t(lang);
+const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name}: ${s.subtitle}`;
+const desc = description ?? s.subtitle;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const alt = new URL(altHref ?? otherLangPath(lang, Astro.url.pathname), Astro.site);
+const enUrl = lang === 'en' ? canonical : alt;
+const trUrl = lang === 'tr' ? canonical : alt;
+const ogImage = new URL(image, Astro.site);
+---
+<!doctype html>
+<html lang={lang}>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{fullTitle}</title>
+  <meta name="claude:search" content="Seeker Lab Notes, a plain, writing-first engineering blog about gimbal stabilization and control loops, with a dated list of articles, an interactive PID step-response demo set in the text, videos and a short services page. Reads like a personal technical blog or course notes." />
+  <meta name="description" content={desc} />
+  <meta name="author" content={SITE.author} />
+  <link rel="canonical" href={canonical} />
+  <link rel="alternate" hreflang="en" href={enUrl} />
+  <link rel="alternate" hreflang="tr" href={trUrl} />
+  <link rel="alternate" hreflang="x-default" href={enUrl} />
+  <link rel="alternate" type="application/rss+xml" title={SITE.name} href={lang === 'tr' ? '/tr/rss.xml' : '/rss.xml'} />
+  <link rel="sitemap" href="/sitemap-index.xml" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0B0F1A" media="(prefers-color-scheme: dark)" />
+  <meta name="color-scheme" content="light dark" />
+  <meta property="og:site_name" content={SITE.name} />
+  <meta property="og:type" content={type} />
+  <meta property="og:title" content={title ?? SITE.name} />
+  <meta property="og:description" content={desc} />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:image" content={ogImage} />
+  <meta property="og:locale" content={lang === 'tr' ? 'tr_TR' : 'en_US'} />
+  <meta name="twitter:card" content="summary_large_image" />
+  {jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+  {SITE.cfAnalyticsToken && (
+    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: SITE.cfAnalyticsToken })}></script>
+  )}
+</head>
+<body>
+  <Header lang={lang} altHref={altHref} />
+  <main><slot /></main>
+  <Footer lang={lang} />
+</body>
+</html>

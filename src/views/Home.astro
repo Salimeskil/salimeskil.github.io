@@ -1,0 +1,65 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import { SITE } from '../consts';
+import { t, lp, type Lang } from '../i18n';
+import { getPosts } from '../posts';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const posts = await getPosts(lang);
+const tr = lang === 'tr';
+const planned = tr ? [
+  'Bir gimbal kamerayı nasıl sabit tutar',
+  'İki eksenli bir gimbali modellemek (ve simülasyondan sistem tanıma)',
+  'Gimbal için PID: konum döngüsünün içinde hız döngüsü',
+  'Jiroskoplar, kayma ve sensör füzyonu',
+  'Döngü hızı neden önemli: örnekleme, gecikme, rezonans',
+  'Boresight nedir, nasıl ölçülür, nasıl düzeltilir',
+  'Kamerayı bir GPS koordinatına çevirmek',
+  'Gimbal kontrolcüsünü Simulink’te standart bloklarla kurmak',
+] : [
+  'How a gimbal keeps a camera still',
+  'Modeling a 2-axis gimbal (and identifying it from simulated data)',
+  'PID for gimbals: a rate loop inside a position loop',
+  'Gyros, drift and sensor fusion',
+  'Why loop speed matters: sample rate, delay, resonance',
+  'Boresight: what it is, how to measure it, how to correct it',
+  'Pointing a camera at GPS coordinates',
+  'Building the gimbal controller in Simulink with standard blocks',
+];
+---
+<Base lang={lang}>
+  <div class="page">
+    {tr ? (
+      <>
+        <p class="intro">Ben Salim Eskil, kontrol sistemleri mühendisiyim. Burada kamera gimballerinin nasıl sabit durduğunu yazıyorum: bir ekseni modellemek, döngüleri ayarlamak, jiroskop kaymasıyla uğraşmak ve kamerayı haritadaki bir noktaya çevirmek.</p>
+        <p>Her yazı tek bir fikri denklemleri ve çalışan koduyla birlikte baştan sona götürüyor. Örneklerdeki gimbal uydurma, yani her sayıyı kendiniz yeniden hesaplayabilirsiniz. Yazıların çoğunun <a href={SITE.youtube}>Seeker Lab</a> kanalında kısa bir video hali de var.</p>
+      </>
+    ) : (
+      <>
+        <p class="intro">I'm Salim Eskil, a control systems engineer. I write here about how camera gimbals stay still: modeling an axis, tuning the loops, living with gyro drift, and pointing a camera at a spot on the map.</p>
+        <p>Each article works one idea through, with the equations and code that go with it. The gimbal in the examples is made up, so you can rerun every number yourself. Most articles also have a short video on the <a href={SITE.youtube}>Seeker Lab</a> channel.</p>
+      </>
+    )}
+
+    <h2>{s.nav.articles}</h2>
+    {posts.length ? <PostList posts={posts} lang={lang} /> : <p>{s.noPosts}</p>}
+
+    <h2>{tr ? 'Sırada' : 'Coming up'}</h2>
+    <p>{tr ? 'Kabaca haftada bir yazı, bu sırayla:' : 'Roughly one a week, in this order:'}</p>
+    <ol class="planned">{planned.map((p) => <li>{p}</li>)}</ol>
+
+    <h2>{tr ? 'Bir de' : 'Also here'}</h2>
+    {tr ? (
+      <p>Tarayıcıda oynayabileceğiniz bir <a href={lp(lang, '/demos/')}>PID adım cevabı demosu</a>, <a href={lp(lang, '/videos/')}>videolar</a> ve kontrolcü ya da PCB işi için <a href={lp(lang, '/work-with-me/')}>benimle nasıl çalışabileceğiniz</a>.</p>
+    ) : (
+      <p>A <a href={lp(lang, '/demos/')}>PID step-response demo</a> you can play with in the browser, the <a href={lp(lang, '/videos/')}>videos</a>, and <a href={lp(lang, '/work-with-me/')}>how to hire me</a> for controller or PCB work.</p>
+    )}
+  </div>
+</Base>
+<style>
+.intro{font-size:1.15em;line-height:1.55}
+.planned{color:var(--ink2)}
+.planned li::marker{font:14px var(--sans)}
+</style>

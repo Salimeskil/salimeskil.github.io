@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import PidDemo from '../components/PidDemo.astro';
+import { t, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const tr = lang === 'tr';
+const desc = tr
+  ? 'Uydurma bir gimbal ekseninde PID adım cevabı: kazançları değiştirin, aşımın ve oturma süresinin nasıl değiştiğini görün.'
+  : 'PID step response on a made-up gimbal axis: change the gains and watch overshoot and settling time move.';
+---
+<Base title={s.nav.demos} description={desc} lang={lang}>
+  <div class="page">
+    <h1>{s.nav.demos}</h1>
+    {tr ? (
+      <>
+        <p>Şimdilik burada tek bir demo var. Gimbalin bir eksenini en sade haliyle ele alıyor: motor torkuyla dönen bir atalet ve biraz viskoz sürtünme.</p>
+        <p class="eq">J·θ̈ + b·θ̇ = u + d</p>
+        <p>Referans 10°’lik bir basamak. Türev terimi hatayı değil filtrelenmiş ölçümü kullanıyor, bu yüzden basamak anında tork sıçraması olmuyor. Motor torku sınırlı; integral terimi bu sınıra dayandığında birikmeyi bırakıyor (anti-windup). Simülasyon tarayıcınızda 0,5 ms adımla çalışıyor.</p>
+      </>
+    ) : (
+      <>
+        <p>There is one demo here for now. It takes a single gimbal axis at its simplest: an inertia turned by motor torque, with some viscous friction.</p>
+        <p class="eq">J·θ̈ + b·θ̇ = u + d</p>
+        <p>The reference is a 10° step. The derivative term acts on the filtered measurement rather than the error, so the step doesn't cause a torque spike. Motor torque is limited, and the integrator stops accumulating while the output sits at that limit (anti-windup). The simulation runs in your browser with a 0.5 ms step.</p>
+      </>
+    )}
+    <figure class="demo">
+      <PidDemo lang={lang} />
+      <figcaption><b>{s.figure} 1.</b> {tr ? 'Üstte açı, altta motor torku. Parametreler uydurma; gerçek bir sisteme ait değil.' : 'Angle on top, motor torque below. The parameters are made up and do not describe any real system.'}</figcaption>
+    </figure>
+    <h2>{tr ? 'Deneyebilecekleriniz' : 'Things to try'}</h2>
+    {tr ? (
+      <ul>
+        <li><b>Sert</b> ayarı seçin, sonra tork sınırını 5 N·m’ye çıkarın. Aşımın ne kadarı kontrolcüden, ne kadarı doyumdan geliyordu?</li>
+        <li><b>Dengeli</b> ayarda Ki’yi sıfıra çekin ve bozucuyu açın. Kalıcı hata neden geri geliyor?</li>
+        <li>Ataleti iki katına çıkarın ama kazançlara dokunmayın. Aynı kontrolcü daha ağır bir kamerayla nasıl davranıyor?</li>
+      </ul>
+    ) : (
+      <ul>
+        <li>Pick <b>Aggressive</b>, then raise the torque limit to 5 N·m. How much of the overshoot came from the gains, and how much from saturation?</li>
+        <li>On <b>Balanced</b>, set Ki to zero and turn on the disturbance. Why does the steady-state error come back?</li>
+        <li>Double the inertia and leave the gains alone. How does the same controller cope with a heavier camera?</li>
+      </ul>
+    )}
+    <p>{tr ? 'Sırada iki demo var: örnekleme hızı ve gecikmenin bozucu reddine etkisi, ve coğrafi yönlendirmedeki eksen dönüşümlerini gösteren 3B bir görüntüleyici.' : 'Two more are planned: how sample rate and delay affect disturbance rejection, and a 3D viewer for the frame rotations behind geo-pointing.'}</p>
+  </div>
+</Base>
+<style>
+.eq{font-style:italic;text-align:center;font-size:1.1em}
+.demo{margin:1.6rem 0 2rem}
+.demo figcaption{margin-top:.8rem}
+</style>

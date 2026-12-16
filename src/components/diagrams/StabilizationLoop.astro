@@ -1,0 +1,67 @@
+---
+// Cascade stabilization loop for one gimbal axis: an angle loop around a gyro rate loop,
+// with base motion leaking in through friction. Drawn in the text colour.
+import { t, type Lang } from '../../i18n';
+interface Props { lang?: Lang; num?: number; caption?: string }
+const { lang = 'en', num, caption } = Astro.props;
+const L = lang === 'tr'
+  ? { gyro: 'jiroskop', ang: 'açı kestirimi', aria: 'Kaskad döngü: açı döngüsü, içinde jiroskoplu hız döngüsü; gövde hareketi sürtünme üzerinden torka eklenir' }
+  : { gyro: 'gyro', ang: 'angle estimate', aria: 'Cascade loop: an angle loop around a gyro rate loop; base motion adds torque through friction' };
+const id = `sl${Math.random().toString(36).slice(2, 7)}`;
+const m = `url(#${id})`;
+---
+<figure class="dg">
+  <svg viewBox="0 0 760 196" role="img" aria-label={L.aria}>
+    <defs>
+      <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <line x1="14" y1="86" x2="80" y2="86" marker-end={m}/>
+      <circle cx="96" cy="86" r="15"/>
+      <line x1="111" y1="86" x2="134" y2="86" marker-end={m}/>
+      <rect x="134" y="64" width="56" height="44"/>
+      <line x1="190" y1="86" x2="234" y2="86" marker-end={m}/>
+      <circle cx="250" cy="86" r="15"/>
+      <line x1="265" y1="86" x2="288" y2="86" marker-end={m}/>
+      <rect x="288" y="64" width="76" height="44"/>
+      <line x1="364" y1="86" x2="408" y2="86" marker-end={m}/>
+      <circle cx="424" cy="86" r="15"/>
+      <line x1="439" y1="86" x2="462" y2="86" marker-end={m}/>
+      <rect x="462" y="64" width="96" height="44"/>
+      <line x1="558" y1="86" x2="636" y2="86" marker-end={m}/>
+      <rect x="636" y="64" width="44" height="44"/>
+      <line x1="680" y1="86" x2="748" y2="86" marker-end={m}/>
+      <rect x="404" y="8" width="40" height="30"/>
+      <line x1="330" y1="23" x2="404" y2="23" marker-end={m}/>
+      <line x1="424" y1="38" x2="424" y2="71" marker-end={m}/>
+      <polyline points="598,86 598,144 250,144 250,101" marker-end={m}/>
+      <polyline points="714,86 714,180 96,180 96,101" marker-end={m}/>
+    </g>
+    <circle cx="598" cy="86" r="3" fill="currentColor"/>
+    <circle cx="714" cy="86" r="3" fill="currentColor"/>
+    <g fill="currentColor" font-family="Source Serif 4,Georgia,serif" font-style="italic" font-size="16" text-anchor="middle">
+      <text x="162" y="92">K<tspan font-size="11" dy="4">θ</tspan></text>
+      <text x="326" y="92">C<tspan font-size="11" dy="4">ω</tspan><tspan dy="-4">(s)</tspan></text>
+      <text x="510" y="92">1/(Js+b)</text>
+      <text x="658" y="92">1/s</text>
+      <text x="424" y="29">b</text>
+      <text x="30" y="76">θ<tspan font-size="11" dy="4">ref</tspan></text>
+      <text x="206" y="76">ω<tspan font-size="11" dy="4">cmd</tspan></text>
+      <text x="386" y="76">u</text>
+      <text x="580" y="76">ω</text>
+      <text x="734" y="76">θ</text>
+      <text x="356" y="16">ω<tspan font-size="11" dy="4">base</tspan></text>
+    </g>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="13">
+      <text x="72" y="77">+</text><text x="102" y="116">−</text>
+      <text x="226" y="77">+</text><text x="256" y="116">−</text>
+      <text x="430" y="62">+</text><text x="400" y="77">+</text>
+      <text x="424" y="139" text-anchor="middle">{L.gyro}</text>
+      <text x="405" y="175" text-anchor="middle">{L.ang}</text>
+    </g>
+  </svg>
+  {caption && <figcaption>{num !== undefined && <b>{t(lang).figure} {num}. </b>}{caption}</figcaption>}
+</figure>
+<style>
+.dg svg{width:100%;height:auto;display:block;color:var(--ink)}
+</style>

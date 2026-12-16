@@ -1,0 +1,237 @@
+---
+title: "Bir gimbal kamerayı nasıl sabit tutar"
+description: "Hareket eden bir araçtaki kamera neden bulanık çeker, gimbal buna ne yapar ve işi gören iki kontrol döngüsü. Sonunda kendiniz çalıştırabileceğiniz küçük bir simülasyon var."
+lang: tr
+translationKey: how-a-gimbal-keeps-a-camera-still
+urlSlug: gimbal-kamerayi-nasil-sabit-tutar
+date: 2026-12-16
+tags: ["gimbal", "stabilizasyon", "temeller"]
+video: Jo0RasbRtlc
+videoTitle: "Bir gimbal kamerayı nasıl sabit tutar"
+draft: false
+---
+import StabilizationLoop from '../../../components/diagrams/StabilizationLoop.astro';
+import BaseVsCamera from '../../../components/diagrams/BaseVsCamera.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+Bir kamerayı drone'a, arabaya ya da tekneye takın, görüntü sallanır. Aynı kamerayı bir gimbale takın, etrafındaki her şey hareket ederken o yerinde durur. Bu yazı bunun nasıl olduğunu anlatıyor: asıl sorunun ne olduğu, tek bir gimbal ekseninin fiziği ve işin çoğunu yapan iki kontrol döngüsü. Sonda, sayıları kendiniz görebileceğiniz kısa bir simülasyon var.
+
+Buradaki her şey yuvarlak sayılarla uydurulmuş bir gimbal üzerinde. Fikirler herhangi bir kontrol ders kitabında bulacağınız fikirler; sayılar yalnızca somut bir şeye bakabilmemiz için var.
+
+## Sorun konum değil, açı
+
+Bir drone sallandığında kamera iki şekilde hareket eder: biraz yana kayar ve biraz eğilir. Birkaç metreden uzaktaki her şey için kayma neredeyse önemsizdir. Görüntüyü bozan eğilmedir.
+
+Nedenini görelim. Yatay görüş açısı 8°'ye ayarlanmış bir zoom lensli, 1920 piksel genişliğinde görüntü veren bir kamera düşünün. Her bir derecelik dönüş sahneyi şu kadar kaydırır:
+
+$$
+\frac{1920\ \text{px}}{8^\circ} = \text{derece başına } 240\ \text{px}.
+$$
+
+Şimdi drone 3 Hz'de ±2° salınsın. Bir sinüsün en yüksek açısal hızı genlik çarpı açısal frekanstır:
+
+$$
+\omega_{\text{tepe}} = 2^\circ \times 2\pi \times 3\ \text{Hz} \approx 38^\circ/\text{s}.
+$$
+
+1/250 s pozlamada görüntü tek bir karede $38 \times 0{,}004 \times 240 \approx 36$ piksel kayar. Bu biraz yumuşak bir görüntü değil, kullanılamaz bir görüntüdür. Kareler arasında da sahne $2 \times 240 = 480$ piksele kadar, yani görüntü genişliğinin dörtte biri kadar zıplar.
+
+Öte yandan kamerayı bir santimetre yana kaydırmak, 50 m uzaktaki bir nesneyi $0{,}01/50$ radyan, yaklaşık 0,01° ya da 3 piksel kaydırır. Yani bir stabilizatörün işi büyük ölçüde kameranın **açısını** uzayda sabit tutmaktır. Yazının geri kalanı bununla ilgili.
+
+## Üç çözüm
+
+Üç yaygın araç var ve gerçek sistemler genellikle birden fazlasını birlikte kullanır.
+
+**Kauçuk sönümleyiciler**, araç ile kamera bağlantısı arasında hızlı titreşimi, örneğin pervanelerin ya da motorun vızıltısını emer. Rüzgâra yatan bir drone gibi yavaş hareketlere ise bir şey yapmazlar; kameranın yavaş hareketi görmezden gelmesini sağlayacak kadar yumuşak bir bağlantı, kameranın sallanıp durmasına yol açardı.
+
+**Kameranın içindeki stabilizasyon** ya bir lens elemanını ya da sensörü hareket ettirir (optik stabilizasyon) ya da çekimden sonra görüntüyü kırpıp kaydırır (elektronik stabilizasyon). Optik stabilizasyonun menzili bir iki dereceyle sınırlıdır. Elektronik stabilizasyon görüntünün bir kısmını atar ve pozlama sırasında oluşan bulanıklığı geri alamaz.
+
+**Gimbal**, araç hareket ederken kameranın hep aynı yöne bakması için tüm kamerayı motorlarla döndürür. Büyük ve yavaş hareketleri düzeltebilir, görüntüyü kırpmaz ve kamerayı istediğiniz yöne çevirmenize de izin verir. Bedeli ağırlık, güç ve düzgün tasarlanması gereken bir kontrol sistemidir.
+
+## Bir gimbalin içinde ne var
+
+Tipik bir kamera gimbalinde üst üste dizilmiş iki ya da üç eksen bulunur:
+
+- **Pan (yaw)** kamerayı sağa sola çevirir.
+- **Tilt (pitch)** yukarı aşağı yönlendirir.
+- **Roll** ufku düz tutar. Bazı basit iki eksenli gimballer bu ekseni koymaz.
+
+Her eksende bir motor vardır; genellikle ekseni dişli kutusu olmadan doğrudan süren fırçasız bir motor. Böylece boşluk olmaz ve sürtünme çok düşük kalır. Kamera tarafında bir **ataletsel ölçüm birimi (IMU)** bulunur: kameranın ne kadar hızlı döndüğünü ölçen bir jiroskop ve yerçekiminin hangi yöne baktığını algılayan bir ivmeölçer. Bazı gimballerde ayrıca her motorda kamera ile gövde arasındaki açıyı ölçen bir enkoder olur. Küçük bir işlemci sensörleri okur ve motor akımlarını saniyede birkaç bin kez ayarlar.
+
+Bunların hiçbiri çalışmadan önce kameranın **dengelenmesi** gerekir: kütle merkezi her dönme ekseninin üzerinde olmalıdır. Nedenini sonda göreceğiz.
+
+## Tek eksen, denklemlerle
+
+Tek bir ekseni, diyelim pitch'i ele alalım. Kamera ve braketinin bu eksen etrafındaki ataleti $J$ olsun. Üzerine üç tork etki eder:
+
+- kontrolcünün seçtiği motor torku $u$,
+- yataklardaki sürtünme ve kabloların çekmesi; bunlar kamerayı gövdeyle birlikte sürükler,
+- geri kalan her şey, örneğin kamera dengeli değilse yerçekimi.
+
+Sürtünmeyi viskoz kabul edip gövde hızı $\omega_b$ ile kamera hızı $\omega$ arasındaki farkla orantılı yazalım. Dönme için Newton yasası şunu verir:
+
+$$
+J\,\dot{\omega} = u + b\,(\omega_b - \omega).
+$$
+
+Burada $\omega$ kameranın **ataletsel uzaydaki** hızıdır, yani kameraya sabitlenmiş bir jiroskobun ölçtüğü hız. Bu ayrıntı önemli: kameranın drone'a göre değil, dünyaya göre sabit durmasını istiyoruz.
+
+Uydurma eksenimiz için $J = 0{,}004\ \text{kg·m}^2$ ve $b = 0{,}02\ \text{N·m·s/rad}$.
+
+### Atalet zaten yardım ediyor
+
+Motorları kapatıp ($u = 0$) Laplace dönüşümü alalım. Kamera hızı, gövde hızını birinci dereceden bir alçak geçiren süzgeç üzerinden izler:
+
+$$
+\frac{\omega(s)}{\omega_b(s)} = \frac{b}{J s + b} = \frac{1}{1 + s\,J/b}.
+$$
+
+Köşe frekansı $b/J = 5\ \text{rad/s}$, yaklaşık 0,8 Hz. Bunun üzerinde gövde kamerayı giderek daha az sürükler: 3 Hz'de kamera gövde hareketinin yaklaşık %26'sını, 25 Hz'de yaklaşık %3'ünü görür. Düşük sürtünmeli yataklar üzerinde iyi dengelenmiş bir kamera, kendi ataleti sayesinde kısmen stabilize olur. Gimballerin dişli kutulu motorlar yerine doğrudan sürüşlü motorlarla daha iyi çalışmasının bir nedeni de budur: dişlilerin sürtünmesi kamerayı gövdeye sıkıca bağlardı.
+
+Ama atalet yalnızca köşe frekansının üzerinde işe yarar ve kamerayı yönlendirmenin bir yolunu vermez. Yavaş bir kayma, kabloların sürekli itmesi ya da drone'u birkaç saniye yatıran bir rüzgâr doğrudan geçer. Bu motorların işidir.
+
+## Hız döngüsü
+
+İlk ve en önemli döngü jiroskobu kullanır. Jiroskop $\omega$'yı ölçer, kontrolcü bunu istenen hızla karşılaştırır ve motor farkı kapatmak için iter. Genellikle bir PI kontrolcü kullanılır:
+
+$$
+u = C_\omega(s)\,(\omega_{\text{cmd}} - \omega), \qquad C_\omega(s) = K_p + \frac{K_i}{s}.
+$$
+
+Şimdilik $\omega_{\text{cmd}} = 0$ alalım: kameranın dönmeyi bırakmasını istiyoruz. Eksen denklemine yerleştirince gövde hareketinin ne kadarının kameraya ulaştığını buluruz:
+
+$$
+\frac{\omega(s)}{\omega_b(s)} = \frac{b}{J s + b + C_\omega(s)}.
+$$
+
+Bunu motorların kapalı olduğu durumla karşılaştırın. Kontrolcü paydaya $C_\omega(s)$ ekliyor. Kontrolcü kazancının $b$'den çok büyük olduğu her frekansta gövde hareketi o oranda küçülür. İntegral terimi düşük frekanslarda kazancı çok büyük yaptığı için yavaş hareket neredeyse tamamen yok olur.
+
+Kazançlar ne kadar büyük olabilir? Kabaca $K_p$, döngü bant genişliğini $K_p \approx J\,\omega_c$ ilişkisiyle belirler; burada $\omega_c$ rad/s cinsinden kesim frekansıdır. Aşağıda üç farklı hız döngüsü bant genişliği için gövde hareketinin ne kadarının geçtiği var; $K_i$ kesim frekansının beşte birine yerleştirildi:
+
+| | 1 Hz | 3 Hz | 25 Hz |
+|---|---|---|---|
+| Motorlar kapalı | %62 | %26 | %3,2 |
+| Hız döngüsü, 5 Hz | %11 | %13 | %3,1 |
+| Hız döngüsü, 10 Hz | %3,6 | %7,0 | %3,0 |
+| Hız döngüsü, 30 Hz | %0,4 | %1,2 | %2,2 |
+
+İki şey göze çarpıyor. Daha hızlı bir döngü yavaş hareketi çok daha iyi bastırıyor; yani bir gimbalin ne kadar iyi olduğunu belirleyen asıl sayı hız döngüsünün bant genişliği. 25 Hz'de ise döngü pasif ataleti ancak biraz geçiyor, çünkü orası döngünün kazancının tükendiği yere yakın. Hızlı titreşim ataletle sönümleyicilere kalıyor; döngü daha yavaş olan her şeyle ilgileniyor.
+
+Döngüyü neden daha da hızlandırmıyoruz? Başlıca üç neden var: yüksek kazançlı bir döngünün motor titremesine dönüştürdüğü jiroskop gürültüsü, örnekleme ve süzgeçlerden gelen ve faz payını yiyen gecikme, ve döngünün bant genişliği yaklaştığında uyaracağı mekanik rezonanslar. Bunlar ayrı bir yazıyı hak ediyor.
+
+## Bir açıyı tutmak
+
+Tek başına bir hız döngüsü kameranın dönmesini engeller ama kameranın nereye baktığını hatırlamaz. Jiroskop sapması gibi küçük bir hata zamanla yavaş bir kaymaya dönüşür. Jiroskop hiçbir şey hareket etmezken 0,01°/s gösteriyorsa kamera bir dakikada 0,6° kayar.
+
+Bu yüzden ilk döngünün etrafına ikinci bir döngü kurulur. Kamera açısı $\theta$'yı istenen açı $\theta_{\text{ref}}$ ile karşılaştırır ve hatayı iç döngü için bir hız komutuna çevirir:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \theta).
+$$
+
+Buna **kaskad** yapı denir: dıştaki açı döngüsü içteki hız döngüsünün hedefini belirler. Dış döngü, ikisi birbiriyle boğuşmasın diye iç döngüden birkaç kat yavaş tutulur. Şekil 1 bir eksen için tüm yapıyı gösteriyor.
+
+<StabilizationLoop num={1} lang="tr" caption="Tek bir gimbal ekseni. İç döngü jiroskopla kameranın hızını komut edilen değerde tutar; dış döngü açı hatasını bu komuta çevirir. Gövde hareketi bir sürtünme torku olarak girer." />
+
+Açı ölçümü nereden gelir? Kameranın neyi tutması gerektiğine bağlı:
+
+- **Ufku düz tutmak** ya da uzayda sabit bir yöne bakmak için gimbal duruşunu IMU'dan kestirir: zaman içinde integrali alınan jiroskop, ivmeölçerin yerçekimi algısıyla yavaşça düzeltilir. Buna sensör füzyonu denir ve sonraki bir yazının konusu.
+- **Aracı yumuşakça izlemek** için, el gimballerinin "takip" modunda olduğu gibi, referans gövdenin yönüdür. Bu yön motor enkoderleriyle ölçülür ve yavaş bir süzgeçten geçirilir; böylece kamera kullanıcıyla birlikte döner ama elinin titremesini almaz.
+
+## Küçük bir simülasyon
+
+Aşağıdaki betik parçaları uydurma pitch eksenimiz üzerinde bir araya getiriyor. Gövde 3 Hz'de ±2° salınıyor ve 25 Hz'de ±0,3° titriyor. Üç durumu karşılaştırıyoruz: gövdeye vidalı kamera, motorları kapalı gimbal üzerindeki kamera ve 5 Hz'lik açı döngüsünün içinde 30 Hz'lik hız döngüsü çalışan gimbal. Kod yorumları İngilizce sürümle aynı kalsın diye İngilizce bırakıldı.
+
+```python
+import numpy as np
+
+# Made-up pitch axis of a small camera gimbal
+J  = 0.004   # kg*m^2, camera + bracket inertia about the pitch axis
+b  = 0.02    # N*m*s/rad, bearing friction + cable drag to the base
+umax = 0.3   # N*m, motor torque limit
+
+# Base motion: a slow 2 deg sway at 3 Hz plus a small 0.3 deg buzz at 25 Hz
+def base_angle(t):
+    return np.radians(2.0*np.sin(2*np.pi*3*t) + 0.3*np.sin(2*np.pi*25*t))
+
+def simulate(mode, T=2.0, dt=1e-4):
+    n = int(T/dt)
+    t = np.arange(n)*dt
+    th_b = base_angle(t)
+    w_b = np.gradient(th_b, dt)
+    th = w = integ = 0.0
+    out = np.zeros(n)
+    Kp, Ki = 0.75, 28.0   # rate loop (PI on gyro rate), about 30 Hz
+    Kth = 30.0            # angle loop, rad/s per rad, about 5 Hz
+    for k in range(n):
+        if mode == "rigid":           # camera bolted to the base
+            th, w = th_b[k], w_b[k]
+        else:
+            u = 0.0
+            if mode == "gimbal":
+                w_cmd = Kth*(0.0 - th)        # hold the camera level
+                e = w_cmd - w                 # the gyro measures w
+                integ += Ki*e*dt
+                u = np.clip(Kp*e + integ, -umax, umax)
+            # torque on the camera: motor + friction pulling it along with the base
+            acc = (u + b*(w_b[k] - w))/J
+            w += acc*dt
+            th += w*dt
+        out[k] = th
+    return t, th_b, out
+
+for mode in ["rigid", "motors_off", "gimbal"]:
+    t, th_b, th = simulate(mode)
+    w = np.gradient(th, t)
+    keep = t > 1.0                    # ignore the start-up second
+    print(f"{mode:11s} angle rms {np.degrees(th[keep].std()):6.3f} deg   "
+          f"rate peak {np.degrees(abs(w[keep]).max()):6.2f} deg/s")
+```
+
+Çıktısı:
+
+```text
+rigid       angle rms  1.430 deg   rate peak  84.82 deg/s
+motors_off  angle rms  0.363 deg   rate peak  11.11 deg/s
+gimbal      angle rms  0.011 deg   rate peak   1.43 deg/s
+```
+
+<BaseVsCamera num={2} lang="tr" />
+
+Tepe hızları aynı kamerayla (derece başına 240 piksel, 1/250 s pozlama) bulanıklığa çevirin: kamera gövdeye vidalıyken yaklaşık 81 piksel, motorlar kapalıyken 11 piksel, döngüler çalışırken 1,4 piksel. Yalnızca sonuncusu net bir görüntü verir. Motor bunun için hiçbir zaman 0,03 N·m'den fazla tork istemiyor, yani sınırının onda biri; çünkü hareketin hızlı kısmını atalet bedavaya hallediyor.
+
+Control System Toolbox'lı MATLAB'iniz varsa aynı sonucu frekans düzleminde birkaç satırla görebilirsiniz:
+
+```matlab
+J = 0.004; b = 0.02; Kp = 0.75; Ki = 28;
+s = tf('s');
+C = Kp + Ki/s;
+S_off = b/(J*s + b);          % base rate -> camera rate, motors off
+S_on  = b/(J*s + b + C);      % same, with the rate loop closed
+bodemag(S_off, S_on, {2*pi*0.1, 2*pi*200}), grid on
+legend('motors off', 'rate loop')
+```
+
+## Gerçek bir gimbali ne sınırlar
+
+Simülasyon bilerek iyimser. Gerçek bir eksenin birkaç sorunu daha var ve her biri gimballerin göründüğünden zor yapılmasının bir nedeni.
+
+**Denge.** Kameranın kütle merkezi eksenden $r$ kadar uzaktaysa yerçekimi $m g r \cos\theta$ kadar tork ekler. 5 mm kaçık 0,3 kg'lık bir kamera için bu yaklaşık 0,015 N·m eder, yani motorumuzun stabilizasyon için ihtiyaç duyduğunun yarısı. Daha kötüsü, araç ivmelendiğinde aynı kaçıklık doğrusal ivmeyi torka çevirir; dengesiz bir kamera drone her fren yaptığında bir darbe yer. Denge, var olan en ucuz stabilizasyondur.
+
+**Sensörler.** Jiroskobun gürültüsü ve sapması vardır. Gürültü, hız döngüsünün kullanabileceği kazancı sınırlar. Sapma ise açı döngüsünün iyi bir referansı yoksa kameranın kaymasına yol açar.
+
+**Tork ve güç.** Motorlar doyuma girer. Motorun sahip olduğundan fazla tork isteyen sert bir sarsıntı geçer ve motor sınırdayken integralin birikmesinin önlenmesi gerekir.
+
+**Yapı ve gecikme.** Braket, kollar ve kameranın kendisi rezonansları olan yaylardır. Döngünün bunların epey altında kalması ya da çentik süzgeçlerle bunların etrafından dolaşması gerekir. Örnekleme ve süzgeçler gecikme ekler ve güvenle ulaşabileceğiniz bant genişliğini düşürür.
+
+**Aynı anda birden çok eksen.** Gerçek bir gimbalde eksenler birbirine bağlıdır. Pan ekseni döndüğünde tilt ekseni de onunla taşınır ve birinin hareketi diğerinde bozucu olarak görünür. Çoğu gimbal yine de her ekseni kendi döngüleriyle kontrol eder ve bu bağlantıyı bir bozucu daha olarak ele alır. Döngüler hızlı olduğu sürece bu iyi çalışır.
+
+Bunların her biri serinin ilerleyen yazılarında kendi yazısını alacak: eksenleri modellemek, kaskad döngüyü ayarlamak, jiroskop kayması ve sensör füzyonu, ve döngü hızının neden önemli olduğu.
+
+<KeyTakeaways lang="tr">
+- Görüntü titremesi neredeyse tamamen kameranın açısının değişmesinden gelir, yana kaymasından değil. Gimbalin işi açıyı uzayda sabit tutmaktır.
+- Sürtünme düşükse kameranın kendi ataleti hızlı titreşimi süzer. Daha yavaş olan her şey ve kamerayı yönlendirmek için motorlar gerekir.
+- İç hız döngüsü kameradaki jiroskobu kullanır ve stabilizasyonun çoğunu o yapar. En önemli sayı onun bant genişliğidir.
+- Dış açı döngüsü, tek başına hız döngüsünün izin vereceği yavaş kaymayı durdurur. Referans olarak duruş kestirimini ya da motor enkoderlerini kullanır.
+- Önce kamerayı dengeleyin. Hiçbir maliyeti yok ve motorların aksi halde boğuşacağı bir bozucuyu ortadan kaldırıyor.
+</KeyTakeaways>

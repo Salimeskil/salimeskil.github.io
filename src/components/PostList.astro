@@ -1,0 +1,38 @@
+---
+// Articles grouped by year: date, title, one line. No cards, no images.
+import { t, lp, type Lang } from '../i18n';
+import type { Post } from '../posts';
+interface Props { posts: Post[]; lang: Lang }
+const { posts, lang } = Astro.props;
+const years = [...new Set(posts.map((p) => p.data.date.getUTCFullYear()))];
+const short = (d: Date) => d.toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const sampleLabel = lang === 'tr' ? 'düzen örneği' : 'layout sample';
+---
+{years.map((y) => (
+  <section class="year">
+    <h3>{y}</h3>
+    <ul class="plist">
+      {posts.filter((p) => p.data.date.getUTCFullYear() === y).map((p) => (
+        <li>
+          <time class="meta" datetime={p.data.date.toISOString().slice(0, 10)}>{short(p.data.date)}</time>
+          <div>
+            <a href={lp(lang, `/articles/${p.data.urlSlug}/`)}>{p.data.title}</a>
+            {p.data.sample && <span class="meta"> ({sampleLabel})</span>}
+            {p.data.draft && <span class="meta"> ({t(lang).draftLabel})</span>}
+            <p class="desc">{p.data.description}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  </section>
+))}
+<style>
+.year h3{font:600 15px/1.4 var(--sans);color:var(--ink2);margin:1.4rem 0 .4rem}
+.plist{list-style:none;padding:0;margin:0}
+.plist li{display:grid;grid-template-columns:4.6rem minmax(0,1fr);gap:0 12px;margin:0 0 .9rem}
+.plist time{padding-top:.2rem;font-variant-numeric:tabular-nums}
+.plist a{font-weight:600;text-decoration:none;color:var(--ink)}
+.plist a:hover{text-decoration:underline;color:var(--link)}
+.desc{margin:.1rem 0 0;color:var(--ink2);font-size:.94em;line-height:1.5}
+@media (max-width:520px){.plist li{grid-template-columns:minmax(0,1fr)}}
+</style>

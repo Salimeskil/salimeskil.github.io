@@ -1,0 +1,189 @@
+---
+// Interactive PID step response on a made-up gimbal axis: J·θ'' + b·θ' = u + d.
+import type { Lang } from '../i18n';
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+const L = lang === 'tr'
+  ? { plant: 'Eksen (uydurma)', ctrl: 'Kontrolcü', J: 'Atalet J', b: 'Sürtünme b', umax: 'Tork sınırı', dist: 'Dış bozucu', on: '1,2 s’de 0,15 N·m tork darbesi', presets: 'Hazır ayarlar', slow: 'Yavaş', good: 'Dengeli', aggr: 'Sert', reset: 'Sıfırla', angle: 'Açı (°)', torque: 'Tork (N·m)', ref: 'referans', out: 'çıkış', rise: 'Yükselme', over: 'Aşım', settle: 'Oturma (%2)', sse: 'Kalıcı hata', none: 'yok', note: 'Parametreler uydurmadır; gerçek bir sisteme ait değildir.' }
+  : { plant: 'Axis (made up)', ctrl: 'Controller', J: 'Inertia J', b: 'Friction b', umax: 'Torque limit', dist: 'Disturbance', on: '0.15 N·m torque step at 1.2 s', presets: 'Presets', slow: 'Sluggish', good: 'Balanced', aggr: 'Aggressive', reset: 'Reset', angle: 'Angle (°)', torque: 'Torque (N·m)', ref: 'reference', out: 'output', rise: 'Rise time', over: 'Overshoot', settle: 'Settling (2%)', sse: 'Steady-state error', none: 'none', note: 'Parameters are made up and do not describe any real system.' };
+const sliders = [
+  { id: 'kp', label: 'Kp', min: 0, max: 30, step: 0.1, v: 8, unit: 'N·m/rad', group: 'c' },
+  { id: 'ki', label: 'Ki', min: 0, max: 60, step: 0.5, v: 10, unit: 'N·m/(rad·s)', group: 'c' },
+  { id: 'kd', label: 'Kd', min: 0, max: 1.5, step: 0.01, v: 0.46, unit: 'N·m·s/rad', group: 'c' },
+  { id: 'J', label: L.J, min: 0.005, max: 0.1, step: 0.001, v: 0.02, unit: 'kg·m²', group: 'p' },
+  { id: 'b', label: L.b, min: 0, max: 0.5, step: 0.01, v: 0.1, unit: 'N·m·s/rad', group: 'p' },
+  { id: 'umax', label: L.umax, min: 0.2, max: 5, step: 0.1, v: 1, unit: 'N·m', group: 'p' },
+];
+---
+<div class="pid" data-l={JSON.stringify(L)}>
+  <svg class="plot main" aria-label={L.angle}></svg>
+  <svg class="plot small" aria-label={L.torque}></svg>
+  <p class="metrics meta">
+    {L.rise} <b data-m="rise">–</b> · {L.over} <b data-m="over">–</b> · {L.settle} <b data-m="settle">–</b> · {L.sse} <b data-m="sse">–</b>
+  </p>
+  <div class="ctl meta">
+    <fieldset><legend>{L.ctrl}</legend>
+      {sliders.filter((s) => s.group === 'c').map((s) => (
+        <label><span>{s.label} = <output data-o={s.id}>{s.v}</output> <small>{s.unit}</small></span>
+        <input type="range" name={s.id} min={s.min} max={s.max} step={s.step} value={s.v} /></label>
+      ))}
+    </fieldset>
+    <fieldset><legend>{L.plant}</legend>
+      {sliders.filter((s) => s.group === 'p').map((s) => (
+        <label><span>{s.label} = <output data-o={s.id}>{s.v}</output> <small>{s.unit}</small></span>
+        <input type="range" name={s.id} min={s.min} max={s.max} step={s.step} value={s.v} /></label>
+      ))}
+    </fieldset>
+  </div>
+  <p class="pre meta">
+    <label class="chk"><input type="checkbox" name="dist" /> {L.dist} <small>({L.on})</small></label>
+    <span>{L.presets}:</span>
+    <button type="button" data-p="slow">{L.slow}</button>
+    <button type="button" data-p="good">{L.good}</button>
+    <button type="button" data-p="aggr">{L.aggr}</button>
+  </p>
+</div>
+<script>
+{
+  const PRE: Record<string, Record<string, number>> = {
+    slow: { kp: 2, ki: 1, kd: 0.25 },
+    good: { kp: 8, ki: 10, kd: 0.46 },
+    aggr: { kp: 28, ki: 50, kd: 0.2 },
+  };
+  const T = 2, dt = 0.0005, REF = 10; // seconds, step, degrees
+  const NS = 'http://www.w3.org/2000/svg';
+
+  function simulate(p: Record<string, number>, dist: boolean) {
+    const r = (REF * Math.PI) / 180, N = 60; // derivative filter
+    let th = 0, w = 0, I = 0, dF = 0, prevY = 0;
+    const n = Math.round(T / dt), t: number[] = [], y: number[] = [], u: number[] = [];
+    for (let k = 0; k <= n; k++) {
+      const tk = k * dt, e = r - th;
+      // derivative on measurement, first-order filtered
+      const dRaw = (th - prevY) / dt; prevY = th;
+      dF += (dt * N) * (dRaw - dF) / (1 + dt * N);
+      let uc = p.kp * e + I - p.kd * dF;
+      const us = Math.max(-p.umax, Math.min(p.umax, uc));
+      // clamping anti-windup: only integrate when not pushing further into saturation
+      if (us === uc || Math.sign(e) !== Math.sign(uc)) I += p.ki * e * dt;
+      const d = dist && tk >= 1.2 ? 0.15 : 0;
+      const acc = (us + d - p.b * w) / p.J;
+      w += acc * dt; th += w * dt;
+      if (k % 4 === 0) { t.push(tk); y.push((th * 180) / Math.PI); u.push(us); }
+    }
+    return { t, y, u };
+  }
+
+  function metrics(t: number[], y: number[]) {
+    const end = t.findIndex((v) => v >= 1.19); const lim = end > 0 ? end : t.length - 1;
+    const yy = y.slice(0, lim);
+    const t10 = t[yy.findIndex((v) => v >= 0.1 * REF)], t90 = t[yy.findIndex((v) => v >= 0.9 * REF)];
+    const peak = Math.max(...yy);
+    let ts = NaN;
+    for (let i = lim - 1; i >= 0; i--) if (Math.abs(yy[i] - REF) > 0.02 * REF) { ts = t[i + 1]; break; }
+    if (Number.isNaN(ts) && Math.abs(yy[0] - REF) <= 0.02 * REF) ts = 0;
+    return {
+      rise: t10 !== undefined && t90 !== undefined ? `${((t90 - t10) * 1000).toFixed(0)} ms` : '–',
+      over: peak > REF ? `${(((peak - REF) / REF) * 100).toFixed(1)} %` : null,
+      settle: ts !== undefined && !Number.isNaN(ts) && ts < 1.19 ? `${(ts * 1000).toFixed(0)} ms` : '> 1.2 s',
+      sse: `${Math.abs(REF - yy[yy.length - 1]).toFixed(2)}°`,
+    };
+  }
+
+  function el(tag: string, attrs: Record<string, string | number>, parent: Element) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    parent.appendChild(e); return e;
+  }
+
+  let C: Record<string, string> = {};
+  function draw(svg: SVGSVGElement, t: number[], series: { d: number[]; c: string; dash?: string }[], yMin: number, yMax: number, yLab: string, legend?: [string, string][]) {
+    const W = svg.clientWidth || 600, H = svg.clientHeight || 260, pl = 46, pr = 12, pt = 14, pb = 26;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.replaceChildren();
+    const X = (v: number) => pl + (v / T) * (W - pl - pr);
+    const Y = (v: number) => pt + (1 - (v - yMin) / (yMax - yMin)) * (H - pt - pb);
+    const g = el('g', { class: 'ax' }, svg);
+    const ticks = 5;
+    for (let i = 0; i <= ticks; i++) {
+      const v = yMin + ((yMax - yMin) * i) / ticks;
+      el('line', { x1: pl, x2: W - pr, y1: Y(v), y2: Y(v), stroke: C.rule }, g);
+      el('text', { x: pl - 6, y: Y(v) + 4, 'text-anchor': 'end' }, g).textContent = (Math.abs(v) < 1e-9 ? 0 : +v.toFixed(2)).toString();
+    }
+    for (let s = 0; s <= T; s += 0.5) {
+      el('text', { x: X(s), y: H - 8, 'text-anchor': 'middle' }, g).textContent = `${s} s`;
+    }
+    el('text', { x: pl + 4, y: pt + 10 }, g).textContent = yLab;
+    for (const s of series) {
+      const pts = s.d.map((v, i) => `${X(t[i]).toFixed(1)},${Y(Math.max(yMin, Math.min(yMax, v))).toFixed(1)}`).join(' ');
+      el('polyline', { points: pts, fill: 'none', stroke: s.c, 'stroke-width': 1.8, 'stroke-dasharray': s.dash ?? '' }, svg);
+    }
+    if (legend) legend.forEach(([c, txt], i) => {
+      const x = W - pr - 120, y = pt + 12 + i * 18;
+      el('line', { x1: x, x2: x + 18, y1: y - 4, y2: y - 4, stroke: c, 'stroke-width': 2 }, svg);
+      el('text', { x: x + 24, y, class: 'lg' }, svg).textContent = txt;
+    });
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>('.pid')) {
+    const L = JSON.parse(root.dataset.l || '{}');
+    const main = root.querySelector<SVGSVGElement>('svg.main')!;
+    const small = root.querySelector<SVGSVGElement>('svg.small')!;
+    const inputs = [...root.querySelectorAll<HTMLInputElement>('input[type=range]')];
+    const dist = root.querySelector<HTMLInputElement>('input[name=dist]')!;
+    const run = () => {
+      const cs = getComputedStyle(root);
+      C = { rule: cs.getPropertyValue('--rule').trim(), amber: cs.getPropertyValue('--amber').trim(), cyan: cs.getPropertyValue('--cyan').trim(), green: cs.getPropertyValue('--green').trim(), ink: cs.getPropertyValue('--ink').trim() };
+      const p: Record<string, number> = {};
+      for (const i of inputs) {
+        p[i.name] = +i.value;
+        const o = root.querySelector(`[data-o="${i.name}"]`);
+        if (o) o.textContent = i.value;
+      }
+      const { t, y, u } = simulate(p, dist.checked);
+      const hi = Math.max(REF * 1.2, Math.min(REF * 2.5, Math.ceil(Math.max(...y) / 2) * 2));
+      draw(main, t, [{ d: t.map(() => REF), c: C.amber, dash: '5 5' }, { d: y, c: C.cyan }], 0, hi, L.angle, [[C.amber, L.ref], [C.cyan, L.out]]);
+      draw(small, t, [{ d: u, c: C.green }], -p.umax * 1.1, p.umax * 1.1, L.torque);
+      const m = metrics(t, y);
+      root.querySelector('[data-m=rise]')!.textContent = m.rise;
+      root.querySelector('[data-m=over]')!.textContent = m.over ?? L.none;
+      root.querySelector('[data-m=settle]')!.textContent = m.settle;
+      root.querySelector('[data-m=sse]')!.textContent = m.sse;
+    };
+    let raf = 0;
+    const sched = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(run); };
+    inputs.forEach((i) => i.addEventListener('input', sched));
+    dist.addEventListener('change', sched);
+    root.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.addEventListener('click', () => {
+      const pr = PRE[b.dataset.p!];
+      for (const i of inputs) if (i.name in pr) i.value = String(pr[i.name]);
+      sched();
+    }));
+    const ro = new ResizeObserver(sched);
+    ro.observe(main);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sched);
+    run();
+  }
+}
+</script>
+<style>
+.pid{margin:0}
+.plot{width:100%;display:block;font-family:var(--sans);font-size:11px;font-variant-numeric:tabular-nums}
+.plot.main{height:260px}.plot.small{height:110px;margin-top:4px}
+.plot :global(.ax text){fill:var(--ink2)}
+.plot :global(text.lg){fill:var(--ink);font-size:12px}
+.metrics{margin:.6rem 0 1rem}
+.metrics b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:0 24px}
+fieldset{border:0;border-top:1px solid var(--rule);margin:0;padding:.5rem 0 0}
+legend{font-weight:600;color:var(--ink);padding:0 6px 0 0}
+label{display:block;margin:0 0 .3rem}
+output{color:var(--ink);font-variant-numeric:tabular-nums}
+small{font-size:12.5px}
+input[type=range]{width:100%;height:26px;margin:0;accent-color:var(--link)}
+.pre{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:.4rem 0 0}
+.chk{display:flex;gap:6px;align-items:center;margin:0 12px 0 0}
+.chk input{width:18px;height:18px;accent-color:var(--link)}
+.pre button{min-height:36px;padding:4px 12px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink);font:14px var(--sans);cursor:pointer}
+.pre button:hover{border-color:var(--ink2)}
+</style>

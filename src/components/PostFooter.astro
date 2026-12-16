@@ -1,0 +1,27 @@
+---
+import VideoEmbed from './VideoEmbed.astro';
+import { SITE } from '../consts';
+import { t, lp, type Lang } from '../i18n';
+interface Props { lang: Lang; video?: string; videoTitle?: string }
+const { lang, video, videoTitle } = Astro.props;
+const s = t(lang);
+---
+<footer class="post-foot">
+  {video && (
+    <>
+      <p>{s.videoLine}</p>
+      <VideoEmbed id={video} title={videoTitle ?? ''} lang={lang} />
+    </>
+  )}
+  <hr />
+  <p class="small">
+    {lang === 'en'
+      ? <>{s.subscribeLine} <a href={SITE.youtubeSubscribe}>{s.subscribeLink}</a>. {s.correctionsLine} <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</>
+      : <>{s.subscribeLine} <a href={SITE.youtubeSubscribe}>{s.subscribeLink}</a>. {s.correctionsLine} <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</>}
+  </p>
+  <p class="small">{s.hireLine} <a href={lp(lang, '/work-with-me/')}>{s.hireLink}</a>, {s.hireFiverr} (<a href={SITE.fiverr}>fiverr.com/salim_eskil</a>).</p>
+</footer>
+<style>
+.post-foot{margin-top:2.6rem}
+.post-foot hr{margin:2rem 0 1.2rem}
+</style>

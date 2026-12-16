@@ -1,0 +1,59 @@
+/* Light by default, dark when the reader's system asks for it.
+   The Seeker Lab colours are used as accents only. */
+:root{
+  --bg:#ffffff; --ink:#1b1d22; --ink2:#555c68; --rule:#e2e4e8; --soft:#f5f6f8;
+  --link:#0a6f97; --amber:#b57900; --amber-bg:#fff6df; --cyan:#0a84b4; --green:#23874a; --red:#c93c3c;
+  --serif:'Source Serif 4',Charter,'Iowan Old Style',Georgia,serif;
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'DejaVu Sans Mono',ui-monospace,Menlo,Consolas,monospace;
+  --measure:40rem;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]){
+    --bg:#0B0F1A; --ink:#e4e7ee; --ink2:#9aa3b5; --rule:#232c42; --soft:#121929;
+    --link:#66D9FF; --amber:#FFBF33; --amber-bg:#231c08; --cyan:#66D9FF; --green:#66FF8C; --red:#FF6161;
+    color-scheme:dark;
+  }
+}
+:root[data-theme=dark]{
+  --bg:#0B0F1A; --ink:#e4e7ee; --ink2:#9aa3b5; --rule:#232c42; --soft:#121929;
+  --link:#66D9FF; --amber:#FFBF33; --amber-bg:#231c08; --cyan:#66D9FF; --green:#66FF8C; --red:#FF6161;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 var(--serif);overflow-x:clip}
+a{color:var(--link);text-underline-offset:2px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+img{max-width:100%;height:auto}
+h1,h2,h3{font-family:var(--serif);line-height:1.2;font-weight:700}
+h1{font-size:2.1rem;margin:0 0 .5rem;letter-spacing:-.01em}
+h2{font-size:1.4rem;margin:2.4rem 0 .6rem}
+h3{font-size:1.12rem;margin:1.8rem 0 .4rem}
+p,ul,ol{margin:0 0 1.05rem}
+li{margin:.25rem 0}
+hr{border:0;border-top:1px solid var(--rule);margin:2.5rem 0}
+code{font-family:var(--mono);font-size:.84em;overflow-wrap:anywhere}
+:not(pre)>code{background:var(--soft);padding:.08em .3em;border-radius:3px}
+pre{overflow-x:auto;padding:14px 16px;border:1px solid var(--rule);border-radius:4px;font-size:14px;line-height:1.5;margin:1.3rem 0}
+pre code{font-size:inherit;overflow-wrap:normal}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]) .astro-code,:root:not([data-theme=light]) .astro-code span{color:var(--shiki-dark)!important;background-color:var(--shiki-dark-bg)!important}
+}
+:root[data-theme=dark] .astro-code,:root[data-theme=dark] .astro-code span{color:var(--shiki-dark)!important;background-color:var(--shiki-dark-bg)!important}
+blockquote{margin:1.3rem 0;padding:0 0 0 1rem;border-left:2px solid var(--rule);color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:1.2rem 0;font:15px/1.45 var(--sans)}
+th,td{border-bottom:1px solid var(--rule);padding:6px 8px;text-align:left}
+.page{max-width:calc(var(--measure) + 40px);margin:0 auto;padding:0 20px}
+.wide{max-width:60rem}
+.meta{font:14px/1.5 var(--sans);color:var(--ink2)}
+.small{font-size:15px}
+.katex{font-size:1.05em}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
+figure{margin:1.8rem 0}
+figcaption{font:14px/1.5 var(--sans);color:var(--ink2);margin-top:.5rem}
+figcaption b{color:var(--ink);font-weight:600}
+button{font:inherit}
+@media (max-width:600px){body{font-size:17px}h1{font-size:1.75rem}}

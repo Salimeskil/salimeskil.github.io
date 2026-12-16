@@ -1,0 +1,40 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../consts';
+import { t, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const tr = lang === 'tr';
+const desc = tr
+  ? 'MATLAB/Simulink ile kontrol döngüsü tasarımı ve Altium ile PCB tasarımı. Sipariş Fiverr üzerinden, sorular e-postayla.'
+  : 'Control loop design in MATLAB/Simulink and PCB layout in Altium. Orders go through Fiverr; questions by email.';
+---
+<Base title={s.nav.work} description={desc} lang={lang}>
+  <div class="page">
+    <h1>{s.nav.work}</h1>
+    {tr ? (
+      <>
+        <p>İki alanda küçük ve tanımı net işler alıyorum. Sipariş <a href={SITE.fiverr}>Fiverr</a> üzerinden; sipariş öncesi sorular için bana <a href={`mailto:${SITE.email}`}>{SITE.email}</a> adresinden yazabilirsiniz.</p>
+        <h2>MATLAB/Simulink ile kontrol döngüsü tasarımı</h2>
+        <p>Elinizde ne varsa onu gönderiyorsunuz: bir datasheet, kaba bir model ya da sisteminizden kaydedilmiş basamak cevapları. Ben bundan bir sistem modeli çıkarıyorum, bir PID ya da kaskad kontrolcü tasarlıyorum ve simülasyonda sizin için önemli sınırlara göre kontrol ediyorum: aşım, oturma süresi, eyleyici doyumu, gürültü.</p>
+        <p>Teslim edilenler: standart bloklarla kurulmuş, okunabilir bir Simulink modeli; grafikleri ve kazançların gerekçesini anlatan kısa bir rapor; ihtiyacınız varsa kontrolcünün C kodu.</p>
+        <h2>Altium ile PCB tasarımı</h2>
+        <p>Bir taslaktan ya da hazır bir şemadan şematik çizimi ve 2 ya da 4 katlı kart yerleşimi. Teslim edilenler: Altium projesi, Gerber ve delik dosyaları, malzeme listesi (BOM) ve dizgi (pick-and-place) dosyası. Hepsi kart üreticisine gönderilmeye hazır.</p>
+        <h2>Nasıl ilerliyoruz</h2>
+        <p>Sisteminizi ve neye ihtiyacınız olduğunu Fiverr’dan ya da e-postayla anlatın. İşin bana uygun olup olmadığını ve sizden neye ihtiyacım olacağını söylerim. Uygunsa siparişi Fiverr üzerinden verirsiniz; teslim ve düzeltmeler orada olur.</p>
+      </>
+    ) : (
+      <>
+        <p>I take on small, well-defined jobs in two areas. Orders go through <a href={SITE.fiverr}>Fiverr</a>; if you have questions before ordering, email me at <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+        <h2>Control loop design in MATLAB/Simulink</h2>
+        <p>You send what you have: a datasheet, a rough model, or logged step responses from your system. I build a plant model from it, design a PID or cascade controller, and check it in simulation against the limits that matter to you: overshoot, settling time, actuator saturation, noise.</p>
+        <p>You get a Simulink model built from standard blocks so it stays readable, a short report with the plots and the reasoning behind the gains, and C code for the controller if you need it.</p>
+        <h2>PCB layout in Altium</h2>
+        <p>Schematic capture and 2- or 4-layer board layout, starting from a sketch or an existing schematic. You get the Altium project, Gerber and drill files, a bill of materials and a pick-and-place file, ready to send to a board house.</p>
+        <h2>How it works</h2>
+        <p>Tell me about your system and what you need, on Fiverr or by email. I'll say whether it's a good fit and what I'd need from you. If it is, you order through Fiverr, and delivery and revisions happen there.</p>
+      </>
+    )}
+  </div>
+</Base>

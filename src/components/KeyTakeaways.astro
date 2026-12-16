@@ -1,0 +1,15 @@
+---
+import { t, type Lang } from '../i18n';
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+---
+<aside class="kt" aria-label={t(lang).keyTakeaways}>
+  <p class="kt-h">{t(lang).keyTakeaways}</p>
+  <slot />
+</aside>
+<style>
+.kt{margin:2rem 0;padding:.1rem 0 .1rem 1.1rem;border-left:3px solid var(--amber)}
+.kt-h{font:600 15px/1.4 var(--sans);margin:0 0 .3rem}
+.kt :global(ul){margin:0;padding-left:1.1rem}
+.kt :global(li){margin:.2rem 0}
+</style>

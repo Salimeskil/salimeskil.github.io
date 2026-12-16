@@ -1,0 +1,66 @@
+---
+import 'katex/dist/katex.min.css';
+import Base from './Base.astro';
+import PostFooter from '../components/PostFooter.astro';
+import { SITE } from '../consts';
+import { t, lp, fmtDate, type Lang } from '../i18n';
+import { counterpart, minutes, type Post } from '../posts';
+interface Props { post: Post; headings?: { depth: number; slug: string; text: string }[] }
+const { post, headings = [] } = Astro.props;
+const d = post.data;
+const lang = d.lang as Lang;
+const s = t(lang);
+const other = await counterpart(post);
+const altHref = other ? lp(other.data.lang as Lang, `/articles/${other.data.urlSlug}/`) : lp(lang === 'en' ? 'tr' : 'en', '/articles/');
+const url = new URL(Astro.url.pathname, Astro.site).toString();
+const toc = headings.filter((h) => h.depth === 2);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: d.title,
+  description: d.description,
+  inLanguage: lang,
+  datePublished: d.date.toISOString(),
+  dateModified: (d.updated ?? d.date).toISOString(),
+  author: { '@type': 'Person', name: SITE.author, url: new URL(lp(lang, '/about/'), Astro.site).toString() },
+  publisher: { '@type': 'Person', name: SITE.author },
+  mainEntityOfPage: url,
+  keywords: d.tags.join(', '),
+};
+---
+<Base title={d.title} description={d.description} lang={lang} altHref={altHref} type="article" jsonLd={jsonLd}>
+  <article class="page post">
+    {d.sample && <p class="sample meta">{s.sampleBanner}</p>}
+    {d.draft && <p class="sample meta">{s.draftBanner}</p>}
+    <header>
+      <h1>{d.title}</h1>
+      <p class="meta">
+        <a href={lp(lang, '/about/')}>{s.byline}</a>{' · '}<time datetime={d.date.toISOString().slice(0, 10)}>{fmtDate(d.date, lang)}</time>{d.updated && <>{' ('}<time datetime={d.updated.toISOString().slice(0, 10)}>{fmtDate(d.updated, lang)}</time>{')'}</>}{' · '}{minutes(post)} {s.minRead}
+      </p>
+    </header>
+    {toc.length >= 3 && (
+      <nav class="toc meta" aria-label={s.contents}>
+        <b>{s.contents}</b>
+        <ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
+      </nav>
+    )}
+    <div class="prose"><slot /></div>
+    <PostFooter lang={lang} video={d.video} videoTitle={d.videoTitle} />
+    {SITE.giscus && (
+      <section class="comments">
+        <h2>{s.comments}</h2>
+        <script src="https://giscus.app/client.js" data-repo={SITE.giscus.repo} data-repo-id={SITE.giscus.repoId} data-category={SITE.giscus.category} data-category-id={SITE.giscus.categoryId} data-mapping="pathname" data-theme="preferred_color_scheme" data-lang={lang} crossorigin="anonymous" async></script>
+      </section>
+    )}
+  </article>
+</Base>
+<style>
+.post header{margin-bottom:1.6rem}
+.post h1{margin-bottom:.4rem}
+.sample{border-left:3px solid var(--amber);background:var(--amber-bg);padding:8px 12px;margin-bottom:1.6rem;color:var(--ink)}
+.toc{margin:0 0 2rem}
+.toc b{font-weight:600;color:var(--ink)}
+.toc ol{margin:.3rem 0 0;padding-left:1.3rem}
+.toc li{margin:.1rem 0}
+.prose :global(h2){scroll-margin-top:16px}
+</style>

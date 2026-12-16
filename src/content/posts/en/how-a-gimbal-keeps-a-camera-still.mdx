@@ -1,0 +1,237 @@
+---
+title: "How a gimbal keeps a camera still"
+description: "Why a camera on a moving vehicle blurs, what a gimbal does about it, and the two control loops that do the work, with a small simulation you can run."
+lang: en
+translationKey: how-a-gimbal-keeps-a-camera-still
+urlSlug: how-a-gimbal-keeps-a-camera-still
+date: 2026-12-16
+tags: ["gimbal", "stabilization", "basics"]
+video: Jo0RasbRtlc
+videoTitle: "How a Gimbal Keeps a Camera Perfectly Still"
+draft: false
+---
+import StabilizationLoop from '../../../components/diagrams/StabilizationLoop.astro';
+import BaseVsCamera from '../../../components/diagrams/BaseVsCamera.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+Put a camera on a drone, a car or a boat and the picture shakes. Put the same camera on a gimbal and it holds still while everything around it moves. This article explains how that works: what the problem actually is, the physics of one gimbal axis, and the two control loops that do most of the job. At the end there is a short simulation you can run to see the numbers for yourself.
+
+Everything here uses a made-up gimbal with round numbers. The ideas are the same ones you will find in any control textbook; the numbers are just there so we have something concrete to look at.
+
+## The problem is angle, not position
+
+When a drone shakes, the camera moves in two ways: it shifts sideways a little, and it tilts a little. For anything more than a few metres away, the shift hardly matters. The tilt is what ruins the picture.
+
+Here is why. Take a camera with a zoom lens set to an 8° horizontal field of view and a 1920-pixel-wide image. Each degree of rotation moves the scene by
+
+$$
+\frac{1920\ \text{px}}{8^\circ} = 240\ \text{px per degree}.
+$$
+
+Now let the drone sway by ±2° at 3 Hz. The peak angular rate of a sine wave is amplitude times angular frequency:
+
+$$
+\omega_{\text{peak}} = 2^\circ \times 2\pi \times 3\ \text{Hz} \approx 38^\circ/\text{s}.
+$$
+
+With a 1/250 s exposure, the image smears by $38 \times 0.004 \times 240 \approx 36$ pixels during a single frame. That is not a slightly soft picture; it is a useless one. And between frames, the whole scene jumps around by up to $2 \times 240 = 480$ pixels, which is a quarter of the image width.
+
+Moving the camera sideways by a centimetre, on the other hand, shifts a subject 50 m away by $0.01/50$ radians, about 0.01°, or 3 pixels. So the job of a stabilizer is mostly to keep the camera's **angle** fixed in space, and that is what the rest of this article is about.
+
+## Three ways to fight it
+
+There are three common tools, and real systems usually use more than one.
+
+**Rubber dampers** between the vehicle and the camera mount soak up fast vibration, such as the buzz from propellers or an engine. They do nothing for slow motion like a drone tilting into the wind, because a soft mount that let the camera ignore slow motion would let it flop around.
+
+**Stabilization inside the camera** moves a lens element or the sensor (optical stabilization), or crops and shifts the image after capture (electronic stabilization). Optical stabilization only has a range of a degree or two. Electronic stabilization throws away part of the image and cannot undo blur that happened during the exposure.
+
+**A gimbal** rotates the whole camera with motors so that it keeps pointing the same way while the vehicle moves. It can correct large, slow motion, it does not crop the image, and it also lets you point the camera wherever you like. The cost is weight, power and a control system that has to be designed properly.
+
+## What is inside a gimbal
+
+A typical camera gimbal has two or three axes stacked on top of each other:
+
+- **Pan (yaw)** turns the camera left and right.
+- **Tilt (pitch)** points it up and down.
+- **Roll** keeps the horizon level. Some simple two-axis gimbals leave it out.
+
+Each axis has a motor, usually a brushless motor driving the axis directly with no gearbox, so there is no backlash and very little friction. On the camera side sits an **inertial measurement unit (IMU)**: a gyroscope that measures how fast the camera is rotating, and an accelerometer that senses which way gravity points. Some gimbals also have an encoder on each motor that measures the angle between the camera and the base. A small processor reads the sensors and sets the motor currents a few thousand times per second.
+
+Before any of that works, the camera has to be **balanced**: its centre of mass should sit on each rotation axis. We will see why at the end.
+
+## One axis, in equations
+
+Take a single axis, say pitch. The camera and its bracket have inertia $J$ about that axis. Three torques act on it:
+
+- the motor torque $u$, which the controller chooses,
+- friction in the bearings and drag from the cables, which pull the camera along with the base,
+- anything else, such as gravity if the camera is not balanced.
+
+Model the friction as viscous, proportional to the difference between the base rate $\omega_b$ and the camera rate $\omega$. Newton's law for rotation then gives
+
+$$
+J\,\dot{\omega} = u + b\,(\omega_b - \omega).
+$$
+
+Here $\omega$ is the camera's rate in **inertial space**, the rate a gyroscope fixed to the camera measures. That detail matters: we want the camera still relative to the world, not relative to the drone.
+
+For our made-up axis, $J = 0.004\ \text{kg·m}^2$ and $b = 0.02\ \text{N·m·s/rad}$.
+
+### Inertia already helps
+
+Switch the motors off ($u = 0$) and take the Laplace transform. The camera rate follows the base rate through a first-order low-pass filter:
+
+$$
+\frac{\omega(s)}{\omega_b(s)} = \frac{b}{J s + b} = \frac{1}{1 + s\,J/b}.
+$$
+
+The corner frequency is $b/J = 5\ \text{rad/s}$, about 0.8 Hz. Above it, the base drags the camera along less and less: at 3 Hz the camera sees about 26% of the base motion, at 25 Hz about 3%. A well-balanced camera on low-friction bearings is partly stabilized by its own inertia, which is also why a gimbal works better with direct-drive motors than with gearboxes, whose friction would couple the camera tightly to the base.
+
+But inertia only helps above the corner frequency, and it gives you no way to point the camera. Any slow drift, a steady push from the cables, or a gust that tilts the drone for a few seconds gets straight through. That is the motors' job.
+
+## The rate loop
+
+The first and most important loop uses the gyro. The gyro measures $\omega$, the controller compares it with a commanded rate, and the motor pushes to remove the difference. A PI controller is the usual choice:
+
+$$
+u = C_\omega(s)\,(\omega_{\text{cmd}} - \omega), \qquad C_\omega(s) = K_p + \frac{K_i}{s}.
+$$
+
+Set $\omega_{\text{cmd}} = 0$ for now: we simply want the camera to stop rotating. Substituting into the axis equation gives how much base motion still reaches the camera:
+
+$$
+\frac{\omega(s)}{\omega_b(s)} = \frac{b}{J s + b + C_\omega(s)}.
+$$
+
+Compare this with the motors-off case. The controller adds $C_\omega(s)$ to the denominator. Wherever the controller gain is much larger than $b$, the base motion is divided down by that much. The integral term makes the gain very large at low frequencies, so slow motion is removed almost completely.
+
+How large can the gains be? Roughly, $K_p$ sets the loop bandwidth through $K_p \approx J\,\omega_c$, where $\omega_c$ is the crossover frequency in rad/s. Here is how much base motion gets through for three rate-loop bandwidths, with $K_i$ placed a factor of five below crossover:
+
+| | 1 Hz | 3 Hz | 25 Hz |
+|---|---|---|---|
+| Motors off | 62% | 26% | 3.2% |
+| Rate loop, 5 Hz | 11% | 13% | 3.1% |
+| Rate loop, 10 Hz | 3.6% | 7.0% | 3.0% |
+| Rate loop, 30 Hz | 0.4% | 1.2% | 2.2% |
+
+Two things stand out. A faster loop rejects slow motion much better, so the bandwidth of the rate loop is the main number that decides how good a gimbal is. And at 25 Hz the loop barely beats the passive inertia, because that is close to where the loop runs out of gain. Fast vibration is left to the inertia and the dampers; the loop takes care of everything slower.
+
+What stops us from simply making the loop faster? Mainly three things: gyro noise, which a high-gain loop turns into motor jitter; delay from sampling and filtering, which eats phase margin; and the mechanical structure, which has resonances that the loop will excite if its bandwidth gets near them. Those deserve an article of their own.
+
+## Holding an angle
+
+A rate loop alone keeps the camera from rotating, but it does not remember where the camera was pointing. Any small error, such as a gyro bias, integrates into a slow drift. If the gyro reads 0.01°/s when nothing moves, the camera wanders 0.6° in a minute.
+
+So a second loop goes around the first one. It compares the camera angle $\theta$ with the angle we want, $\theta_{\text{ref}}$, and turns the error into a rate command for the inner loop:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \theta).
+$$
+
+This is a **cascade**: the outer angle loop sets the target for the inner rate loop. The outer loop is made several times slower than the inner one so the two do not fight. Figure 1 shows the whole structure for one axis.
+
+<StabilizationLoop num={1} lang="en" caption="One gimbal axis. The inner loop uses the gyro to keep the camera's rate at the commanded value; the outer loop turns an angle error into that command. Base motion enters as a friction torque." />
+
+Where does the angle measurement come from? It depends on what the camera should hold:
+
+- To keep the **horizon level** or hold a fixed direction in space, the gimbal estimates its attitude from the IMU: the gyro integrated over time, corrected slowly by the accelerometer's sense of gravity. This is called sensor fusion and it is the subject of a later article.
+- To **follow the vehicle** smoothly, as handheld gimbals do in their "follow" mode, the reference is the base direction, measured by the motor encoders, passed through a slow filter so the camera turns with the operator without picking up their shake.
+
+## A small simulation
+
+The script below puts the pieces together on our made-up pitch axis. The base sways ±2° at 3 Hz and buzzes ±0.3° at 25 Hz. We compare three cases: the camera bolted to the base, the camera on the gimbal with the motors off, and the gimbal with a 30 Hz rate loop inside a 5 Hz angle loop.
+
+```python
+import numpy as np
+
+# Made-up pitch axis of a small camera gimbal
+J  = 0.004   # kg*m^2, camera + bracket inertia about the pitch axis
+b  = 0.02    # N*m*s/rad, bearing friction + cable drag to the base
+umax = 0.3   # N*m, motor torque limit
+
+# Base motion: a slow 2 deg sway at 3 Hz plus a small 0.3 deg buzz at 25 Hz
+def base_angle(t):
+    return np.radians(2.0*np.sin(2*np.pi*3*t) + 0.3*np.sin(2*np.pi*25*t))
+
+def simulate(mode, T=2.0, dt=1e-4):
+    n = int(T/dt)
+    t = np.arange(n)*dt
+    th_b = base_angle(t)
+    w_b = np.gradient(th_b, dt)
+    th = w = integ = 0.0
+    out = np.zeros(n)
+    Kp, Ki = 0.75, 28.0   # rate loop (PI on gyro rate), about 30 Hz
+    Kth = 30.0            # angle loop, rad/s per rad, about 5 Hz
+    for k in range(n):
+        if mode == "rigid":           # camera bolted to the base
+            th, w = th_b[k], w_b[k]
+        else:
+            u = 0.0
+            if mode == "gimbal":
+                w_cmd = Kth*(0.0 - th)        # hold the camera level
+                e = w_cmd - w                 # the gyro measures w
+                integ += Ki*e*dt
+                u = np.clip(Kp*e + integ, -umax, umax)
+            # torque on the camera: motor + friction pulling it along with the base
+            acc = (u + b*(w_b[k] - w))/J
+            w += acc*dt
+            th += w*dt
+        out[k] = th
+    return t, th_b, out
+
+for mode in ["rigid", "motors_off", "gimbal"]:
+    t, th_b, th = simulate(mode)
+    w = np.gradient(th, t)
+    keep = t > 1.0                    # ignore the start-up second
+    print(f"{mode:11s} angle rms {np.degrees(th[keep].std()):6.3f} deg   "
+          f"rate peak {np.degrees(abs(w[keep]).max()):6.2f} deg/s")
+```
+
+It prints:
+
+```text
+rigid       angle rms  1.430 deg   rate peak  84.82 deg/s
+motors_off  angle rms  0.363 deg   rate peak  11.11 deg/s
+gimbal      angle rms  0.011 deg   rate peak   1.43 deg/s
+```
+
+<BaseVsCamera num={2} lang="en" />
+
+Turn the peak rates into blur with the same camera as before (240 px per degree, 1/250 s exposure): about 81 pixels when the camera is bolted on, 11 pixels with the motors off, and 1.4 pixels with the loops running. Only the last one gives a sharp picture. The motor never needs more than 0.03 N·m to do it, a tenth of its limit, because the inertia handles the fast part of the motion for free.
+
+If you have MATLAB with the Control System Toolbox, you can see the same story in the frequency domain in a few lines:
+
+```matlab
+J = 0.004; b = 0.02; Kp = 0.75; Ki = 28;
+s = tf('s');
+C = Kp + Ki/s;
+S_off = b/(J*s + b);          % base rate -> camera rate, motors off
+S_on  = b/(J*s + b + C);      % same, with the rate loop closed
+bodemag(S_off, S_on, {2*pi*0.1, 2*pi*200}), grid on
+legend('motors off', 'rate loop')
+```
+
+## What limits a real gimbal
+
+The simulation is optimistic on purpose. A real axis has a few more problems, and each of them is a reason gimbals are harder to build than they look.
+
+**Balance.** If the camera's centre of mass sits a distance $r$ from the axis, gravity adds a torque $m g r \cos\theta$. For a 0.3 kg camera that is off by 5 mm, that is about 0.015 N·m, half of what our motor needed for stabilization. Worse, when the vehicle accelerates, the same offset turns linear acceleration into torque, so an unbalanced camera gets kicked every time the drone brakes. Balancing is the cheapest stabilization there is.
+
+**Sensors.** The gyro has noise and bias. Noise limits how much gain the rate loop can use; bias makes the camera drift unless the angle loop has a good reference.
+
+**Torque and power.** Motors saturate. A sharp jolt that needs more torque than the motor has gets through, and the integrator must be kept from winding up while the motor is at its limit.
+
+**Structure and delay.** The bracket, the arms and the camera itself are springs with resonances. The loop has to stay well below them, or use notch filters to step around them. Sampling and filtering add delay, which reduces the bandwidth you can safely reach.
+
+**Several axes at once.** On a real gimbal the axes are linked. When the pan axis turns, the tilt axis is carried with it, and the motion of one shows up as disturbance on another. Most gimbals still control each axis with its own loops and treat the coupling as one more disturbance, and that works well as long as the loops are fast.
+
+Each of these gets its own article later in the series: modeling the axes, tuning the cascade, gyro drift and sensor fusion, and why the loop rate matters.
+
+<KeyTakeaways lang="en">
+- Image shake comes almost entirely from the camera's angle changing, not from it moving sideways. A gimbal's job is to hold the angle fixed in space.
+- The camera's own inertia filters out fast vibration if friction is low. The motors are needed for everything slower, and for pointing.
+- The inner rate loop uses a gyro on the camera and is the part that does most of the stabilizing. Its bandwidth is the most important number.
+- An outer angle loop stops the slow drift that a rate loop alone would allow, using an attitude estimate or the motor encoders as the reference.
+- Balance the camera first. It costs nothing and removes a disturbance the motors would otherwise have to fight.
+</KeyTakeaways>

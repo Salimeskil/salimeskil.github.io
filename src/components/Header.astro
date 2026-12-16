@@ -1,0 +1,31 @@
+---
+import { t, lp, otherLangPath, type Lang } from '../i18n';
+interface Props { lang: Lang; altHref?: string }
+const { lang, altHref } = Astro.props;
+const s = t(lang);
+const path = Astro.url.pathname.replace(/\.html$/, '');
+const links = [
+  { href: lp(lang, '/articles/'), label: s.nav.articles },
+  { href: lp(lang, '/demos/'), label: s.nav.demos },
+  { href: lp(lang, '/videos/'), label: s.nav.videos },
+  { href: lp(lang, '/about/'), label: s.nav.about },
+  { href: lp(lang, '/work-with-me/'), label: s.nav.work },
+];
+const other = altHref ?? otherLangPath(lang, Astro.url.pathname);
+---
+<header class="page head">
+  <a class="name" href={lp(lang, '/')}>Seeker Lab Notes</a>
+  <nav aria-label="Main">
+    {links.map((l) => <a href={l.href} aria-current={path.startsWith(l.href.replace(/\/$/, '')) ? 'page' : undefined}>{l.label}</a>)}
+    <a href={other} hreflang={lang === 'en' ? 'tr' : 'en'} lang={lang === 'en' ? 'tr' : 'en'} title={lang === 'en' ? 'Türkçe' : 'English'}>{lang === 'en' ? 'TR' : 'EN'}</a>
+  </nav>
+</header>
+<style>
+.head{padding-top:28px;padding-bottom:8px;margin-bottom:28px;border-bottom:1px solid var(--rule)}
+.name{font-weight:700;font-size:19px;color:var(--ink);text-decoration:none}
+.name::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:8px;vertical-align:2px}
+nav{display:flex;flex-wrap:wrap;gap:0 16px;margin-top:4px;font:15px/2 var(--sans)}
+nav a{color:var(--ink2);text-decoration:none;padding:4px 0}
+nav a:hover{color:var(--ink);text-decoration:underline}
+nav a[aria-current]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--amber);text-decoration-thickness:2px;text-underline-offset:5px}
+</style>
