@@ -1,0 +1,38 @@
+---
+// Pulse-echo timing on one listening window. Hand-drawn, not to scale.
+import { t, type Lang } from '../../i18n';
+interface Props { lang?: Lang; num?: number }
+const { lang = 'en', num = 1 } = Astro.props;
+const L = lang === 'tr'
+  ? { tx: 'gönderilen darbe', near: 'yakın yankı', far: 'uzak yankı', next: 'sonraki darbe', listen: 'dinleme süresi', time: 'zaman', d1: 'gecikme t', cap: 'Radar kısa bir darbe gönderir, sonra susup dinler. Bir yankının ne kadar sonra geldiği, onu yansıtan şeyin ne kadar uzakta olduğunu söyler: R = c·t / 2. Sonraki darbe çıkmadan dönmeyen yankılar bir sonraki pencereye karışır; bu yüzden darbe sıklığı en uzak net menzili belirler.' }
+  : { tx: 'transmitted pulse', near: 'near echo', far: 'far echo', next: 'next pulse', listen: 'listening time', time: 'time', d1: 'delay t', cap: 'A radar sends a short pulse, then goes quiet and listens. How long an echo takes to come back tells you how far away the thing that reflected it is: R = c·t / 2. Echoes that arrive after the next pulse has gone out land in the wrong window, which is why the pulse rate sets the longest range you can read without confusion.' };
+---
+<figure class="pe">
+  <svg viewBox="0 0 640 190" role="img" aria-label={L.cap}>
+    <line x1="30" y1="140" x2="620" y2="140" class="axis" />
+    <text x="620" y="160" text-anchor="end" class="lab">{L.time} →</text>
+    <rect x="40" y="60" width="14" height="80" class="tx" />
+    <text x="47" y="50" text-anchor="middle" class="lab">{L.tx}</text>
+    <rect x="200" y="112" width="14" height="28" class="echo" />
+    <text x="207" y="102" text-anchor="middle" class="lab">{L.near}</text>
+    <rect x="390" y="126" width="14" height="14" class="echo" />
+    <text x="397" y="116" text-anchor="middle" class="lab">{L.far}</text>
+    <rect x="560" y="60" width="14" height="80" class="tx" />
+    <text x="567" y="50" text-anchor="middle" class="lab">{L.next}</text>
+    <line x1="47" y1="172" x2="207" y2="172" class="dim" />
+    <line x1="47" y1="166" x2="47" y2="178" class="dim" /><line x1="207" y1="166" x2="207" y2="178" class="dim" />
+    <text x="127" y="186" text-anchor="middle" class="lab">{L.d1}</text>
+    <line x1="54" y1="22" x2="560" y2="22" class="dim dash" />
+    <text x="307" y="16" text-anchor="middle" class="lab">{L.listen}</text>
+  </svg>
+  <figcaption><b>{t(lang).figure} {num}.</b> {L.cap}</figcaption>
+</figure>
+<style>
+.pe svg{width:100%;height:auto;display:block;font:11px var(--sans)}
+.pe .axis{stroke:var(--ink2);stroke-width:1.2}
+.pe .tx{fill:var(--amber)}
+.pe .echo{fill:var(--cyan)}
+.pe .lab{fill:var(--ink2)}
+.pe .dim{stroke:var(--ink2);stroke-width:1}
+.pe .dash{stroke-dasharray:4 3}
+</style>

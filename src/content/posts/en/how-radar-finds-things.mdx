@@ -1,0 +1,91 @@
+---
+title: "How radar finds things: echoes, timing and Doppler"
+description: "The textbook physics behind radar: how a pulse and its echo give distance, how the antenna gives direction, and how the Doppler shift gives speed, with weather and airport radar as examples."
+lang: en
+translationKey: how-radar-finds-things
+urlSlug: how-radar-finds-things
+date: 2026-12-17
+part: 4
+tags: ["radar", "physics", "basics"]
+---
+import PulseEcho from '../../../components/diagrams/PulseEcho.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+import VideoEmbed from '../../../components/VideoEmbed.astro';
+
+This post goes with today's Seeker Lab Short, *How Radar Actually Finds Things*. A minute of video is enough to show the idea. Here I want to write down the few equations behind it, because they are short and they explain almost everything a radar can and cannot do.
+
+The examples are civilian radars that anyone can read about: the weather radar that draws rain on a map, the airport radar that shows air traffic controllers where planes are, and the small radar on a ship's mast. The physics is the same in all of them, and it is the physics in any introductory radar textbook.
+
+<VideoEmbed id="ibhIcdOLJ4k" title="How Radar Actually Finds Things | Seeker Files #7" lang="en" short />
+
+## Distance comes from time
+
+A radar sends out a short burst of radio waves, a pulse, and then listens. Anything in the way reflects a tiny part of that energy back. The radar measures how long the echo took to return.
+
+Radio waves travel at the speed of light, $c \approx 3 \times 10^8$ m/s. The pulse goes out and comes back, so it covers the distance twice:
+
+$$
+R = \frac{c\,t}{2}.
+$$
+
+Every microsecond of delay is 150 metres of range. An echo that comes back after 200 µs is from something 30 km away. That is the whole trick, and it is why radar was such a leap: you get distance directly, from a clock, without knowing anything about the object.
+
+<PulseEcho lang="en" num={1} />
+
+Two practical limits fall out of this picture straight away.
+
+**How close two things can be and still look separate.** If the pulse lasts $\tau$ seconds, two echoes closer than $c\tau/2$ overlap and blur into one. A 1 µs pulse can't separate two objects less than about 150 m apart along the beam. Shorter pulses sharpen this, but they carry less energy, so real radars use longer coded pulses and compress them after they come back.
+
+**How far you can look without confusion.** The radar has to wait for the echo before it sends the next pulse. If pulses go out $f_r$ times a second, an echo from beyond
+
+$$
+R_{\max} = \frac{c}{2 f_r}
+$$
+
+arrives after the next pulse has already left, and the radar can't tell which pulse it belongs to. At 1,000 pulses a second, that limit is 150 km. Long-range radars pulse more slowly for exactly this reason.
+
+## Direction comes from the antenna
+
+Timing tells you how far, not where. Direction comes from the antenna. A radar dish focuses the energy into a narrow beam, so an echo can only come from wherever the dish was pointing at that moment.
+
+How narrow the beam can be is set by diffraction. For a dish of diameter $D$ working at wavelength $\lambda$, the beam is roughly
+
+$$
+\theta \approx \frac{\lambda}{D} \text{ radians}
+$$
+
+wide, give or take a factor near one. A weather radar at about 10 cm wavelength with an 8.5 m dish ends up with a beam close to one degree wide. That sounds sharp, but at 100 km one degree is about 1.7 km across, so a radar sees the world in fuzzy wedges that get wider with distance.
+
+This is also where radar meets the rest of this blog. A weather radar turns a full circle, tilts up a little, and turns again, building a 3D picture of the sky in a few minutes. An airport radar spins continuously. Either way, a motor and a control loop are pointing the antenna, and knowing exactly where it pointed when each echo came back is what turns a list of delays into a map. It is the same pointing problem as a camera gimbal, with a much larger load.
+
+## Speed comes from Doppler
+
+The third thing a radar can measure is how fast something is moving towards or away from it. When the reflector moves, the echo comes back at a slightly different frequency, the Doppler shift. Because the wave makes a round trip, the shift is twice what you would get one way:
+
+$$
+f_d = \frac{2 v}{\lambda},
+$$
+
+where $v$ is the speed along the line of sight. Rain blowing towards a 10 cm radar at 10 m/s shifts the echo by $2 \times 10 / 0.1 = 200$ Hz. On a carrier near 3 GHz that is a change of less than one part in ten million, yet a good receiver measures it easily by comparing the phase of echoes from pulse to pulse.
+
+This is how weather radars show wind as well as rain. Red and green patches side by side on a radar map mean air moving towards and away from the radar, and a tight pair of them is how forecasters spot rotation inside a storm.
+
+Doppler also helps a radar ignore things that don't move. Buildings, hills and the sea surface all reflect strongly. Throwing away echoes with no Doppler shift removes most of that clutter and leaves the moving things behind.
+
+## Why the echo is so weak
+
+One more equation explains why radars need so much transmit power. The outgoing pulse spreads out as it travels, and so does the echo on its way back. Each leg loses power as $1/R^2$, so the received power falls as
+
+$$
+P_r \propto \frac{1}{R^4}.
+$$
+
+Double the distance and the echo is sixteen times weaker. This is why big radars transmit kilowatts or more to receive echoes far smaller than a picowatt, and why so much of radar engineering is really about pulling weak signals out of noise.
+
+<KeyTakeaways lang="en">
+- A radar measures distance with a clock: $R = c\,t/2$, which works out to 150 m for every microsecond of delay.
+- Pulse length sets how close two echoes can be and still look separate. Pulse rate sets the longest range you can read without confusion.
+- Direction comes from where the antenna was pointing. The beam is about $\lambda/D$ wide, so it widens with distance.
+- The Doppler shift, $f_d = 2v/\lambda$, gives speed along the beam. Weather radars use it to see wind, and it helps remove echoes from things that don't move.
+- The echo falls as $1/R^4$, which is why radars need high power and sensitive receivers.
+</KeyTakeaways>

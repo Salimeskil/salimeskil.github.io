@@ -1,0 +1,91 @@
+---
+title: "Radar nesneleri nasıl bulur: yankı, zaman ve Doppler"
+description: "Radarın arkasındaki ders kitabı fiziği: darbe ve yankıdan mesafe, antenden yön, Doppler kaymasından hız. Örnekler hava durumu ve havalimanı radarlarından."
+lang: tr
+translationKey: how-radar-finds-things
+urlSlug: radar-nesneleri-nasil-bulur
+date: 2026-12-17
+part: 4
+tags: ["radar", "fizik", "temeller"]
+---
+import PulseEcho from '../../../components/diagrams/PulseEcho.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+import VideoEmbed from '../../../components/VideoEmbed.astro';
+
+Bu yazı bugünkü Seeker Lab Short'u *How Radar Actually Finds Things* ile birlikte okunmak için. Fikri göstermeye bir dakikalık video yetiyor. Burada arkasındaki birkaç denklemi yazmak istiyorum, çünkü kısalar ve bir radarın neyi yapıp neyi yapamadığını neredeyse tamamen açıklıyorlar.
+
+Örnekler herkesin okuyabileceği sivil radarlar: yağmuru haritada gösteren hava durumu radarı, hava trafik kontrolörlerine uçakların yerini gösteren havalimanı radarı ve bir geminin direğindeki küçük radar. Fizik hepsinde aynı ve herhangi bir giriş seviyesi radar kitabındaki fizikle aynı.
+
+<VideoEmbed id="ibhIcdOLJ4k" title="How Radar Actually Finds Things | Seeker Files #7" lang="tr" short />
+
+## Mesafe zamandan gelir
+
+Radar kısa bir radyo dalgası patlaması, yani bir darbe gönderir ve sonra dinler. Yoldaki her şey bu enerjinin çok küçük bir kısmını geri yansıtır. Radar yankının dönmesinin ne kadar sürdüğünü ölçer.
+
+Radyo dalgaları ışık hızıyla, $c \approx 3 \times 10^8$ m/s ile yol alır. Darbe gidip geri geldiği için mesafeyi iki kez kateder:
+
+$$
+R = \frac{c\,t}{2}.
+$$
+
+Her mikrosaniyelik gecikme 150 metre menzil demek. 200 µs sonra dönen bir yankı 30 km uzaktaki bir şeyden geliyor. Bütün numara bu, ve radarı bu kadar büyük bir sıçrama yapan da bu: mesafeyi doğrudan bir saatten alıyorsun, nesne hakkında hiçbir şey bilmeden.
+
+<PulseEcho lang="tr" num={1} />
+
+Bu resimden hemen iki pratik sınır çıkıyor.
+
+**İki şeyin ayrı görünmesi için ne kadar uzak olması gerektiği.** Darbe $\tau$ saniye sürüyorsa, $c\tau/2$'den yakın iki yankı üst üste biner ve tek bir yankı gibi görünür. 1 µs'lik bir darbe, hüzme boyunca birbirine yaklaşık 150 m'den yakın iki nesneyi ayıramaz. Daha kısa darbeler bunu iyileştirir ama daha az enerji taşır. Bu yüzden gerçek radarlar daha uzun, kodlanmış darbeler kullanır ve geri geldiklerinde onları sıkıştırır.
+
+**Karışıklık olmadan ne kadar uzağa bakılabileceği.** Radar bir sonraki darbeyi göndermeden önce yankıyı beklemek zorunda. Darbeler saniyede $f_r$ kez çıkıyorsa,
+
+$$
+R_{\max} = \frac{c}{2 f_r}
+$$
+
+mesafesinin ötesinden gelen bir yankı, sonraki darbe çoktan çıktıktan sonra gelir ve radar onun hangi darbeye ait olduğunu bilemez. Saniyede 1.000 darbede bu sınır 150 km. Uzun menzilli radarların daha seyrek darbe göndermesinin nedeni tam olarak bu.
+
+## Yön antenden gelir
+
+Zaman ne kadar uzakta olduğunu söyler, nerede olduğunu değil. Yön antenden gelir. Radar çanağı enerjiyi dar bir hüzmeye odaklar, bu yüzden bir yankı ancak çanağın o anda baktığı yerden gelebilir.
+
+Hüzmenin ne kadar dar olabileceğini kırınım belirler. $\lambda$ dalga boyunda çalışan $D$ çaplı bir çanak için hüzme yaklaşık
+
+$$
+\theta \approx \frac{\lambda}{D} \text{ radyan}
+$$
+
+genişliğindedir, bire yakın bir katsayıyla. Yaklaşık 10 cm dalga boyunda ve 8,5 m çanaklı bir hava durumu radarının hüzmesi bir dereceye yakın çıkar. Kulağa keskin geliyor ama 100 km'de bir derece yaklaşık 1,7 km genişlik demek. Yani radar dünyayı uzaklaştıkça genişleyen bulanık dilimler halinde görür.
+
+Radarın bu blogun geri kalanıyla buluştuğu yer de burası. Bir hava durumu radarı tam bir tur döner, biraz yukarı eğilir ve tekrar döner. Böylece birkaç dakikada gökyüzünün üç boyutlu bir resmini çıkarır. Havalimanı radarı ise sürekli döner. Her iki durumda da anteni bir motor ve bir kontrol döngüsü yönlendirir. Her yankı geldiğinde antenin tam olarak nereye baktığını bilmek, bir gecikme listesini haritaya çeviren şeydir. Bu bir kamera gimbalıyla aynı yönlendirme problemi, sadece yük çok daha büyük.
+
+## Hız Doppler'den gelir
+
+Radarın ölçebildiği üçüncü şey, bir şeyin ona ne kadar hızla yaklaştığı ya da uzaklaştığı. Yansıtan şey hareket ediyorsa yankı biraz farklı bir frekansta döner. Buna Doppler kayması denir. Dalga gidip geldiği için kayma tek yönde olacağının iki katıdır:
+
+$$
+f_d = \frac{2 v}{\lambda}.
+$$
+
+Burada $v$, görüş hattı boyuncaki hız. 10 cm'lik bir radara doğru 10 m/s ile esen yağmur, yankıyı $2 \times 10 / 0{,}1 = 200$ Hz kaydırır. 3 GHz civarındaki bir taşıyıcıda bu, on milyonda birden küçük bir değişim. Yine de iyi bir alıcı, darbeden darbeye yankıların fazını karşılaştırarak bunu kolayca ölçer.
+
+Hava durumu radarları yağmurun yanında rüzgârı da bu sayede gösterir. Radar haritasında yan yana duran kırmızı ve yeşil lekeler, radara yaklaşan ve ondan uzaklaşan havayı gösterir. Sıkı bir kırmızı-yeşil çift, meteorologların bir fırtınanın içindeki dönmeyi fark etme yoludur.
+
+Doppler, radarın hareket etmeyen şeyleri görmezden gelmesine de yardım eder. Binalar, tepeler ve deniz yüzeyi güçlü yansıtır. Doppler kayması olmayan yankıları atmak bu karmaşanın çoğunu temizler ve geriye hareket eden şeyler kalır.
+
+## Yankı neden bu kadar zayıf
+
+Bir denklem daha, radarların neden bu kadar güçlü yayın yapması gerektiğini açıklıyor. Giden darbe yol aldıkça yayılır, dönüşte yankı da öyle. Her bacak gücü $1/R^2$ oranında kaybeder, bu yüzden alınan güç
+
+$$
+P_r \propto \frac{1}{R^4}
+$$
+
+oranında düşer. Mesafeyi iki katına çıkarırsan yankı on altı kat zayıflar. Bu yüzden büyük radarlar kilovatlarca ya da daha fazla güç yayıp pikovattan çok daha küçük yankılar alır. Radar mühendisliğinin büyük kısmı da aslında zayıf sinyali gürültünün içinden çekip çıkarmakla ilgilidir.
+
+<KeyTakeaways lang="tr">
+- Radar mesafeyi bir saatle ölçer: $R = c\,t/2$, yani her mikrosaniyelik gecikme 150 m.
+- Darbe süresi, iki yankının ayrı görünmesi için ne kadar uzak olması gerektiğini belirler. Darbe sıklığı, karışıklık olmadan okunabilecek en uzak menzili belirler.
+- Yön, antenin nereye baktığından gelir. Hüzme yaklaşık $\lambda/D$ genişliğindedir, bu yüzden uzaklaştıkça genişler.
+- Doppler kayması, $f_d = 2v/\lambda$, hüzme boyuncaki hızı verir. Hava durumu radarları onunla rüzgârı görür. Hareket etmeyen şeylerin yankılarını ayıklamaya da yarar.
+- Yankı $1/R^4$ oranında zayıflar. Radarların yüksek güce ve hassas alıcılara ihtiyaç duymasının nedeni bu.
+</KeyTakeaways>
