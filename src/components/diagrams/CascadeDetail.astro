@@ -1,0 +1,84 @@
+---
+// The full cascade for one axis as it is built in practice: angle loop with rate feedforward,
+// a limit on the rate command, PI rate loop with anti-windup, a notch, and the current limit.
+// Drawn in the text colour.
+import { t, type Lang } from '../../i18n';
+interface Props { lang?: Lang; num?: number; caption?: string }
+const { lang = 'en', num, caption } = Astro.props;
+const L = lang === 'tr'
+  ? { gyro: 'jiroskop', ang: 'açı kestirimi', rl: 'hız sınırı', il: 'akım sınırı', notch: 'çentik', aw: 'anti-windup', ff: 'ileri besleme', aria: 'Kaskad döngünün tamamı: hız ileri beslemeli açı döngüsü, hız komutu sınırı, anti-windup’lı PI hız döngüsü, çentik filtresi ve akım sınırı' }
+  : { gyro: 'gyro', ang: 'angle estimate', rl: 'rate limit', il: 'current limit', notch: 'notch', aw: 'anti-windup', ff: 'feedforward', aria: 'The full cascade: angle loop with rate feedforward, a limit on the rate command, PI rate loop with anti-windup, a notch filter and the current limit' };
+const id = `cd${Math.random().toString(36).slice(2, 7)}`;
+const m = `url(#${id})`;
+const sat = (l: number, r: number) => `${l + 6},100 ${l + 13},100 ${r - 13},80 ${r - 6},80`;
+---
+<figure class="dg">
+  <svg viewBox="0 0 850 206" role="img" aria-label={L.aria}>
+    <defs>
+      <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <line x1="8" y1="90" x2="60" y2="90" marker-end={m}/>
+      <circle cx="74" cy="90" r="14"/>
+      <line x1="88" y1="90" x2="108" y2="90" marker-end={m}/>
+      <rect x="108" y="70" width="46" height="40"/>
+      <line x1="154" y1="90" x2="176" y2="90" marker-end={m}/>
+      <circle cx="188" cy="90" r="12"/>
+      <line x1="200" y1="90" x2="218" y2="90" marker-end={m}/>
+      <rect x="218" y="70" width="38" height="40"/>
+      <polyline points={sat(218, 256)}/>
+      <line x1="256" y1="90" x2="284" y2="90" marker-end={m}/>
+      <circle cx="298" cy="90" r="14"/>
+      <line x1="312" y1="90" x2="330" y2="90" marker-end={m}/>
+      <rect x="330" y="70" width="66" height="40"/>
+      <line x1="396" y1="90" x2="414" y2="90" marker-end={m}/>
+      <rect x="414" y="70" width="56" height="40"/>
+      <line x1="470" y1="90" x2="488" y2="90" marker-end={m}/>
+      <rect x="488" y="70" width="38" height="40"/>
+      <polyline points={sat(488, 526)}/>
+      <line x1="526" y1="90" x2="548" y2="90" marker-end={m}/>
+      <rect x="548" y="70" width="100" height="40"/>
+      <line x1="648" y1="90" x2="716" y2="90" marker-end={m}/>
+      <rect x="716" y="70" width="40" height="40"/>
+      <line x1="756" y1="90" x2="840" y2="90" marker-end={m}/>
+      <polyline points="36,90 36,40 108,40" marker-end={m}/>
+      <rect x="108" y="24" width="46" height="32"/>
+      <polyline points="154,40 188,40 188,78" marker-end={m}/>
+      <polyline points="507,70 507,56 363,56 363,68" stroke-dasharray="4 3" marker-end={m}/>
+      <polyline points="684,90 684,150 298,150 298,104" marker-end={m}/>
+      <polyline points="800,90 800,188 74,188 74,104" marker-end={m}/>
+    </g>
+    <circle cx="36" cy="90" r="3" fill="currentColor"/>
+    <circle cx="684" cy="90" r="3" fill="currentColor"/>
+    <circle cx="800" cy="90" r="3" fill="currentColor"/>
+    <g fill="currentColor" font-family="Source Serif 4,Georgia,serif" font-style="italic" font-size="15" text-anchor="middle">
+      <text x="131" y="96">K<tspan font-size="10" dy="4">θ</tspan></text>
+      <text x="131" y="45">d/dt</text>
+      <text x="363" y="96">C<tspan font-size="10" dy="4">ω</tspan><tspan dy="-4">(s)</tspan></text>
+      <text x="442" y="96">N(s)</text>
+      <text x="598" y="96">K<tspan font-size="10" dy="4">T</tspan><tspan dy="-4">/(Js+b)</tspan></text>
+      <text x="736" y="96">1/s</text>
+      <text x="20" y="76">θ<tspan font-size="10" dy="4">ref</tspan></text>
+      <text x="266" y="74">ω<tspan font-size="10" dy="4">cmd</tspan></text>
+      <text x="537" y="80">i</text>
+      <text x="666" y="80">ω</text>
+      <text x="822" y="80">θ</text>
+    </g>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="12">
+      <text x="50" y="82">+</text><text x="80" y="118">−</text>
+      <text x="166" y="82">+</text><text x="193" y="72">+</text>
+      <text x="274" y="104">+</text><text x="304" y="118">−</text>
+      <text x="237" y="126" text-anchor="middle">{L.rl}</text>
+      <text x="442" y="126" text-anchor="middle">{L.notch}</text>
+      <text x="507" y="126" text-anchor="middle">{L.il}</text>
+      <text x="435" y="50" text-anchor="middle">{L.aw}</text>
+      <text x="62" y="20">{L.ff}</text>
+      <text x="491" y="144" text-anchor="middle">{L.gyro}</text>
+      <text x="437" y="182" text-anchor="middle">{L.ang}</text>
+    </g>
+  </svg>
+  {caption && <figcaption>{num !== undefined && <b>{t(lang).figure} {num}. </b>}{caption}</figcaption>}
+</figure>
+<style>
+.dg svg{width:100%;height:auto;display:block;color:var(--ink)}
+</style>

@@ -1,0 +1,457 @@
+---
+title: "Gimbal için PID: konum döngüsünün içinde hız döngüsü"
+description: "Bir gimbal ekseninin iç içe iki döngüsünü modelden ayarlamak: PI hız döngüsü, braket rezonansı için çentik süzgeci, açı döngüsü, ileri besleme ve anti-windup. Kendiniz çalıştırabileceğiniz bir simülasyonla."
+lang: tr
+translationKey: pid-rate-loop-inside-position-loop
+urlSlug: gimbal-icin-pid-hiz-ve-konum-dongusu
+date: 2026-12-17
+part: 3
+tags: ["gimbal", "PID", "kontrolcü tasarımı"]
+draft: false
+---
+import CascadeDetail from '../../../components/diagrams/CascadeDetail.astro';
+import RateLoopBode from '../../../components/diagrams/RateLoopBode.astro';
+import WindupStep from '../../../components/diagrams/WindupStep.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+[İlk yazı](/tr/articles/gimbal-kamerayi-nasil-sabit-tutar/) kamerayı sabit tutan iki döngüyü tanıttı: jiroskop etrafında hızlı bir hız döngüsü ve onun çevresinde daha yavaş bir açı döngüsü. [İkinci yazı](/tr/articles/iki-eksenli-gimbali-modellemek/) bir eksenin modelini ölçtü. Bu yazı ikisini birleştiriyor. İki döngüyü de modelden ayarlayacağız, modelin bizi uyardığı braket rezonansıyla uğraşacağız, sonucu (simüle edilen) donanımda kontrol edeceğiz ve ardından gerçek bir gimbalin ihtiyaç duyduğu parçaları ekleyeceğiz: yumuşak pan hareketleri için ileri besleme ve motorun akım sınırında ayakta kalmanın bir yolu.
+
+Gimbal geçen seferki uydurma gimbalin aynısı ve her sayı onun simülasyonundan geliyor. Betik yazının sonunda; hepsini yeniden çalıştırabilirsiniz.
+
+## Neden iki döngü
+
+Açı hatasından motor akımına doğrudan tek bir PID döngüsü kurabilirsiniz. Gimballer bunu neredeyse hiç yapmaz; üç nedeni var.
+
+- **Gimbaldeki en iyi sensör jiroskop.** Hızı doğrudan ve az gecikmeyle ölçer. Açının ise kestirilmesi gerekir: jiroskobu integre ederek ya da başka sensörlerle birleştirerek. Bu kestirim daha yavaş ve daha düzgündür. Hızlı bozucularla boğuşacak döngü hızlı sensörle çalışmalı.
+- **Her döngüye basit bir sistem düşer.** Hız döngüsünden bakınca eksen biraz sürtünmesi olan bir ataletten ibaret: $K_t/(Js+b)$. Açı döngüsünden bakınca iyi ayarlanmış bir hız döngüsü neredeyse kusursuz bir "kamerayı bu hızla döndür" bloğu, sistem de yalnızca bir integratör. İki basit döngüyü ayarlamak, tek bir zor döngüyü ayarlamaktan kolaydır.
+- **Sınırların gidecek bir yeri olur.** Döngüler arasındaki hız komutu, kameranın ne kadar hızlı dönebileceğini sınırlamak için doğal bir yer; motorun sınırı ise akım komutunda yaşar. Her sınır kendi döngüsünde durur.
+
+Şekil 1, bu yazının eklediği her şeyle birlikte bir ekseni gösteriyor.
+
+<CascadeDetail num={1} lang="tr" caption="Bir eksen için kaskad yapının tamamı. Açı döngüsü açı hatasını bir hız komutuna çevirir; planlı hareket için bir ileri besleme yolu ve hız için bir sınır vardır. Hız döngüsü jiroskop hatası üzerinde bir PI kontrolcü ve bir çentik süzgeci çalıştırır; akım sınırında anti-windup devreye girer." />
+
+Plan, kaskad yapılar için alışılmış olan: önce iç döngüyü tasarla ve kontrol et, sonra dış döngüyü onun etrafında tasarla.
+
+## Modelden hız döngüsü
+
+Geçen sefer tilt eksenini şöyle tanımladık:
+
+$$
+G(s) = \frac{K_t}{J s + b}\,e^{-s\tau}, \qquad J = 0{,}0039\ \text{kg·m}^2,\quad b = 0{,}0191\ \text{N·m·s/rad},\quad \tau = 1\ \text{ms},
+$$
+
+ve $K_t = 0{,}08$ N·m/A. Kontrolcü, hız hatası üzerinde çalışıp bir akım komutu veren bir PI:
+
+$$
+C_\omega(s) = K_p + \frac{K_i}{s}.
+$$
+
+Sürtünme köşesi $b/J$ yaklaşık 0,8 Hz. Bunun epey üstünde eksen saf bir atalet gibi davranır: $G \approx K_t/(Js)$. Döngü kazancı $C_\omega G$'nin bir $\omega_c$ frekansında 1'i kesmesini istiyorsak, bunu tek başına oransal kazanç belirler:
+
+$$
+\frac{K_p K_t}{J\,\omega_c} = 1 \quad\Rightarrow\quad K_p = \frac{J\,\omega_c}{K_t}.
+$$
+
+İntegral kazancı, PI'ın köşesi kesim frekansının beşte birinde olacak şekilde yerleştirilir:
+
+$$
+K_i = K_p\,\frac{\omega_c}{5}.
+$$
+
+Bu, kesim frekansında yaklaşık 11° faza mal olur. Kalıcı hataları silmek ve yavaş gövde hareketini neredeyse tamamen bastırmak için makul bir bedel.
+
+Hangi kesim frekansını hedeflemeli? İlk sınırı gecikme koyar. Jiroskop yolundaki 1 ms'ye, kontrolcünün 2 kHz'deki çıkış tutmasından gelen yarım örneği eklersek 1,25 ms eder. Bu 20 Hz'de 9° faz demek; sorun değil. 60 Hz'de 27° olurdu. Yani 20 Hz rahat bir hedef ve şunu verir:
+
+$$
+K_p = \frac{0{,}0039 \times 2\pi \times 20}{0{,}08} = 6{,}13\ \text{A / (rad/s)}, \qquad K_i = 154\ \text{A/rad}.
+$$
+
+Model üzerinde bu döngü 21,6 Hz'de kesiyor ve faz payı 71°. Çok sağlıklı görünüyor. Değil.
+
+## Braket modu
+
+Yukarıdaki model rijit model. Geçen yazıdaki ölçüm 90 Hz civarında bir tümsek de göstermişti: jiroskobun oturduğu braketin esnemesi. Bu tür modların sönümü azdır, sönüm oranı yüzde birkaç civarındadır. Bizimki 0,04; ölçülen tepenin ne kadar dar olduğundan kestirilebilir. Modu döngü kazancına ekleyelim:
+
+$$
+L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2}, \qquad \omega_n = 2\pi\times 90\ \text{rad/s},\ \zeta = 0{,}04.
+$$
+
+Az sönümlü bir mod tepesinde yaklaşık $1/(2\zeta)$ kat büyütür; burada 12,5 kat, yani +22 dB. Mod olmasaydı döngü kazancımız 90 Hz'de yaklaşık −13 dB olurdu. Modla birlikte tepe 0 dB'nin yaklaşık 9 dB üstüne çıkıyor; üstelik gecikme ve modun kendisi fazı çoktan −180°'nin ötesine götürmüşken. Faz −180°'yi geçmişken kazancın 1'in üstünde olması döngünün kararsız olduğu anlamına gelir. Pay hesabı da aynı şeyi söylüyor: kazanç payı −7 dB.
+
+Simüle edilen donanımda bu, döngü kapandığı anda ortaya çıkıyor. 10°/s'lik bir hız basamağı jiroskobu −45 ile +60°/s arasında salındırıyor, akım da iki sınırı arasında gidip geliyor. Gerçek bir gimbalde bunu braket frekansında yüksek bir ses olarak duyardınız.
+
+Akla gelen ilk çözüm döngüyü yavaşlatmak. Pek işe yaramıyor. 6 Hz kesim frekansında kazanç payı yalnızca 3,3 dB, çünkü tepe 22 dB yüksekliğinde ve hâlâ 0 dB'ye yaklaşıyor. Üstelik 6 Hz'lik bir döngü, ilk yazıdaki tablonun gösterdiği gibi, 20 Hz'lik bir döngüye göre birkaç kat daha fazla gövde hareketini geçiriyor.
+
+Daha iyi çözüm bir **çentik süzgeci**: rezonansın etrafındaki dar bir bandı kesen, geri kalanına neredeyse dokunmayan bir süzgeç.
+
+$$
+N(s) = \frac{s^2 + 2\zeta_z\omega_n s + \omega_n^2}{s^2 + 2\zeta_p\omega_n s + \omega_n^2}.
+$$
+
+$\omega_n$'de kazancı $\zeta_z/\zeta_p$. $\zeta_z = 0{,}04$ ve $\zeta_p = 0{,}5$ ile bu 0,08, yani −22 dB; braket tepesini düzleştiriyor. 90 Hz'den uzakta 1'e yakın. Bedeli, çentiğin altında biraz faz gecikmesi: 20 Hz'lik kesim frekansımızda yaklaşık 12°. Şekil 2 döngü kazancını çentikli ve çentiksiz gösteriyor.
+
+<RateLoopBode num={2} lang="tr" />
+
+| 20 Hz hız döngüsü | Kesim frekansı | Faz payı | Kazanç payı |
+|---|---|---|---|
+| Model, çentiksiz | 21,6 Hz | 70,7° | −7,0 dB (kararsız) |
+| Model, çentikli | 20,9 Hz | 58,1° | 9,1 dB |
+| Donanımda ölçülen, çentikli | 20,0 Hz | 57,7° | 9,5 dB |
+
+Çentikle birlikte 10°/s'lik bir hız basamağı 8 ms'de yükseliyor ve %10 aşım yapıyor.
+
+Çentik ancak rezonansın üstüne oturursa işe yarar, rezonanslar da yer değiştirir: daha ağır bir kamera, farklı bir lens, soğuk bir gün. Bizimkinin keskin değil geniş olmasının ($\zeta_p = 0{,}5$) nedeni bu. Mod 80 Hz'e kayarsa kazanç payı 6,2 dB'ye, 100 Hz'e kayarsa 4,9 dB'ye düşüyor. İkisi de hâlâ kararlı ama pay daralıyor; bu yüzden gerçek bir gimbalde modu bir kez değil, her faydalı yük için ölçerdiniz.
+
+Kontrolcü 2 kHz'de çalıştığı için çentiğin ayrık bir süzgeç olması gerekiyor. Alışılmış yol bilineer (Tustin) dönüşüm; ayrık çentik tam 90 Hz'e otursun diye çentik frekansında ön bükme (pre-warping) yapılır. Sonuç bir biquad: payda iki, paydada iki katsayı, örnek başına birkaç çarpma. Koddaki `biquad_notch` fonksiyonu bunu yapıyor.
+
+## Donanımda kontrol
+
+Yukarıdaki paylar bir modelden geliyor. Onlara güvenmeden önce döngü kazancını gerçek eksende, döngü kapalıyken ölçün. Standart yol, kontrolcünün hemen arkasından akıma küçük bir test sinyali $d$ eklemek ve hem kontrolcü çıkışı $u_c$'yi hem de toplam akım $u = u_c + d$'yi kaydetmek. Başka giriş yokken kontrolcünün çıkışı döngünün $u$'ya tepkisidir; dolayısıyla
+
+$$
+L(j\omega) = -\frac{S_{d u_c}(j\omega)}{S_{d u}(j\omega)},
+$$
+
+burada $S_{dx}$, eklenen sinyalle $x$ arasındaki çapraz spektrum; geçen seferki gibi parçalar üzerinden ortalaması alınıyor. Bizimki 20 saniyede 2'den 200 Hz'e giden 0,1 A'lik bir chirp.
+
+Bir tuzak var ve geçen seferkinin aynısı: kuru sürtünme. Döngü kamerayı sabit tutarken eksen neredeyse hiç hareket etmez, rulmanlar yapışık kalır ve ölçümün gördüğü "sistem" gerçeğinden çok daha serttir. İlk ölçümüm 11 Hz kesim frekansı ve 110° faz payı verdi; harika görünüyor ve yanlış. Çözüm rulmanları kaydırmaya devam etmek: test boyunca gövdeyi hafifçe sallayın (burada 0,5 Hz'de ±10°), böylece kamera gövdeye göre hep hareket halinde olsun. O zaman ölçüm modelle örtüşüyor; tablonun üçüncü satırı bunu gösteriyor.
+
+## Açı döngüsü
+
+Hız döngüsü 20 Hz'de kapalıyken, açı döngüsü ideal bir hız kaynağına ve arkasından gelen bir integratöre, $1/s$'ye yakın bir şey görür. Oransal bir kontrolcü yeterli:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \hat\theta),
+$$
+
+açı döngüsü de $K_\theta$ rad/s'de keser. Pratik kural, dış döngüyü içtekinden beş ila on kat yavaş tutmak; böylece iç döngü dışarıdan gerçekten ideal görünür. 3 Hz kullanıyoruz, oran yaklaşık 7:
+
+$$
+K_\theta = 2\pi\times 3 = 18{,}8\ \text{s}^{-1}.
+$$
+
+Burada integral terimi gerekmiyor. Hız döngüsünün integratörü kalıcı tork bozucularını zaten siliyor; dışarıya bir integratör daha eklemek, az kazanç karşılığında aşım getirir. Açı kestirimi $\hat\theta$ bu yazıda kusursuz kabul ediliyor; nereden geldiği serinin ilerisindeki sensör füzyonu yazısının konusu.
+
+1°'lik bir basamak artık 107 ms'de yükseliyor, %0,3 aşım yapıyor ve 218 ms'de %2 bandına oturuyor. Ama tepe akıma dikkat: 1,79 A, sürücünün 2 A'lik sınırına yakın. Basamak, açı döngüsünün bir anda 18,8°/s istemesine yol açıyor; hız döngüsü bu hatayı $K_p$ ile çarpıyor ve sonuç büyük, kısa bir akım darbesi. 1°'lik basamakta sorun yok. 30°'lik basamakta var; ona döneceğiz.
+
+## Pan hareketleri için ileri besleme
+
+Kamera yavaş bir pan gibi planlı bir hareketi izlerken, saf geri besleme ancak bir hata ortaya çıktıktan sonra harekete geçer. Sabit $\dot\theta_{\text{ref}}$ hızıyla dönen bir referansta oransal açı döngüsü şu hatayla oturur:
+
+$$
+e = \frac{\dot\theta_{\text{ref}}}{K_\theta}.
+$$
+
+10°/s'lik bir pan için bu 0,53°; yani kamera komut edilen yönün hep yarım derece gerisinden gelir. Çözüm, hız döngüsüne istediğimiz hızı doğrudan söylemek ve açı döngüsüne yalnızca geriye kalanı düzeltmek:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \hat\theta) + \dot\theta_{\text{ref}}.
+$$
+
+Bu ileri beslemeyle simülasyondaki gecikme 0,00°'ye iniyor. İleri besleme yalnızca referans biliniyor ve düzgünse işe yarar: bir joystick'ten gelen pan ya da planlı bir tarama gibi. Bozucular için hiçbir şey yapmaz; onlar geri besleme döngüsünün işi.
+
+## Doyum ve anti-windup
+
+Şimdi 30°'lik basamak. Açı döngüsü 565°/s istiyor, hız döngüsü 2 A'den çok daha fazlasını istiyor ve sürücü akımı sınırında kırpıyor. Akım kırpılmışken hız hatası büyük kalıyor ve hız PI'ındaki integratör onu toplamaya devam ediyor. Kamera 30°'ye vardığında integratörde dev bir değer birikmiş oluyor ve bu değer, hata aynı süre boyunca negatif kalana kadar kamerayı hedefin ötesine itiyor. Buna **integratör sarması** (windup) denir.
+
+Gimbalimizde etkisi çarpıcı: koruma olmadan kamera 90°'ye savruluyor ve hiç oturmuyor. Gerçek bir gimbal bundan çok önce mekanik durdurucularına çarpardı.
+
+En basit koruma **kenetleme** (clamping): çıkış doyumdayken ve hata onu doyuma daha da itecekken integre etmeyi durdur. Kodda bu, integratör güncellemesinin etrafında tek bir koşul. Bununla 30°'lik basamak tam 30°'de tepe yapıyor ve 0,3 s'de oturuyor. Şekil 3 ikisini de gösteriyor.
+
+<WindupStep num={3} lang="tr" />
+
+İkinci ve daha yumuşak bir araç, döngüler arasındaki **hız komutuna bir sınır** koymak. Bu, açı döngüsünün kameradan ne kadar hızlı dönmesini isteyebileceğini sınırlar; böylece büyük bir basamak sabit hızlı bir rampaya dönüşür. Motor akım sınırında çok daha az zaman geçirir ve dönüş videoda daha yumuşak görünür.
+
+| 30° basamak | Tepe | Oturma süresi | Akımın sınırda kaldığı süre |
+|---|---|---|---|
+| Anti-windup yok | 89,7° | hiç oturmuyor | 1946 ms |
+| Anti-windup (kenetleme) | 30,0° | 304 ms | 173 ms |
+| Anti-windup ve 120°/s hız sınırı | 30,0° | 357 ms | 54 ms |
+
+Hız sınırı bu basamakta 50 ms'ye mal oluyor ve tam akımda geçen sürenin üçte ikisini kurtarıyor. Bir kamera için genelde değer. Kenetleme tek anti-windup yöntemi değil; integratörü çıkışın ne kadar kırpıldığıyla orantılı olarak boşaltan geri hesaplama (back-calculation) da yaygın bir alternatif.
+
+## Hareketli gövdede sabit durmak
+
+Son olarak, döngülerin var olma sebebi olan iş. Gövde ±2° salınırken kamera şu kadar hareket ediyor:
+
+| Gövde salınımı | Kamera hareketi | Oran |
+|---|---|---|
+| 1 Hz'de ±2° | ±0,020° | %1,0 |
+| 3 Hz'de ±2° | ±0,048° | %2,4 |
+
+İlk yazıdaki zoom ayarında (derece başına 240 piksel), 3 Hz durumunda görüntü yavaşça yaklaşık ±12 piksel geziniyor ve 1/250 s'lik bir pozlamada bir pikselden az bulanıklaşıyor. Fotoğrafı mahveden şey bulanıklık; yani bu eksen artık işini yapıyor. 3 Hz'de daha iyisini istiyorsanız daha hızlı bir hız döngüsü gerekir; bu da daha akıllı bir PID değil, daha sert bir braket ya da daha düşük gürültülü bir jiroskop demek.
+
+## İşe yarayan bir ayar sırası
+
+1. **Önce ekseni ölçün.** Atalet, sürtünme, gecikme ve ilk rezonans; geçen yazıdaki gibi. Aşağıdaki her kazanç bunlardan geliyor.
+2. **Hız döngüsünü tek başına kapatın,** açı döngüsü kapalıyken. İlk rezonansın epey altında ve gecikmenin yaklaşık 15°'den az faza mal olduğu bir kesim frekansı seçin. $K_p = J\omega_c/K_t$ ve $K_i = K_p\,\omega_c/5$ alın.
+3. **Payları rezonansı da katarak kontrol edin.** Kazanç payı çok küçükse döngüyü yavaşlatmak yerine bir çentik ekleyin ve çentiği geniş tutun.
+4. **Kapalı döngüyü donanımda sinyal ekleyerek ölçün;** kuru sürtünme sizi yanıltmasın diye eksen hareket halindeyken. Kabaca 45–60° faz payı ve en az 6 dB kazanç payı hedefleyin.
+5. **Açı döngüsünü** hız döngüsünden beş ila on kat yavaş kapatın. Yalnızca oransal.
+6. Komut edilen hareket için **ileri besleme**, ardından **anti-windup** ve **hız sınırı** ekleyin; gimbalin göreceği en büyük basamaklarla test edin.
+7. **Faydalı yük değiştiğinde 1–4. adımları tekrarlayın.**
+
+## Kod
+
+Aşağıdaki betik bu yazıdaki her testi uydurma gimbal üzerinde çalıştırıyor. Yalnızca NumPy gerekiyor. `simulate` fonksiyonu donanımla kontrolcüyü birlikte çalıştırıyor: kontrolcü 2 kHz'de çalışıyor ve yalnızca gürültülü, gecikmeli jiroskobu görüyor; donanım ise kuru sürtünme ve braket moduyla 20 kHz'de simüle ediliyor. Betik ayrıca şekillerin çizildiği birkaç `.npz` dosyası kaydediyor. Kod yorumları İngilizce sürümle aynı kalsın diye İngilizce bırakıldı.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(3)
+
+# ---- The made-up tilt axis from the last article (the "real" hardware). ----
+KT, J, B, TC = 0.08, 0.004, 0.02, 0.003   # N*m/A, kg*m^2, N*m*s/rad, N*m
+DELAY = 0.001                  # s, delay in the gyro path
+FN, ZETA = 90.0, 0.04          # Hz, flex of the bracket the gyro sits on
+NOISE = np.radians(0.05)       # rad/s rms gyro noise
+I_MAX = 2.0                    # A, current limit of the motor driver
+FS_SIM, FS = 20000, 2000       # simulation rate, controller rate (Hz)
+TS = 1/FS
+
+# ---- What we know about it: the model identified in the last article. ----
+J_ID, B_ID, TAU_ID = 0.0039, 0.0191, 0.001
+
+def bracket(s, fn=FN, z=ZETA):
+    wn = 2*np.pi*fn
+    return wn**2/(s**2 + 2*z*wn*s + wn**2)
+
+def notch(s, fn=FN, zz=0.04, zp=0.5):
+    wn = 2*np.pi*fn
+    return (s**2 + 2*zz*wn*s + wn**2)/(s**2 + 2*zp*wn*s + wn**2)
+
+def rate_loop_gain(f, kp, ki, use_notch):
+    """Open-loop gain of the rate loop, from the identified model plus the bracket mode.
+    The extra TS/2 is the average delay of holding the output for one sample."""
+    s = 2j*np.pi*f
+    L = (kp + ki/s)*KT*np.exp(-s*(TAU_ID + TS/2))/(J_ID*s + B_ID)*bracket(s)
+    return L*notch(s) if use_notch else L
+
+def margins(f, L):
+    mag, ph = abs(L), np.unwrap(np.angle(L))
+    i = np.where((mag[:-1] >= 1) & (mag[1:] < 1))[0][0]          # first crossover
+    pm = 180 + np.degrees(ph[i])
+    # gain margin: worst case over every frequency where the phase passes -180 (+-360k)
+    k = np.floor((np.degrees(ph) + 180)/360)
+    cross = np.where(np.diff(k) != 0)[0]
+    gm = min(-20*np.log10(mag[cross])) if len(cross) else np.inf
+    return f[i], pm, gm
+
+def biquad_notch(fn=FN, zz=0.04, zp=0.5, fs=FS):
+    """The notch above as a discrete filter (bilinear transform, pre-warped at fn)."""
+    wn = 2*np.pi*fn
+    c = wn/np.tan(wn/(2*fs))
+    b = np.array([c*c + 2*zz*wn*c + wn*wn, 2*(wn*wn - c*c), c*c - 2*zz*wn*c + wn*wn])
+    a = np.array([c*c + 2*zp*wn*c + wn*wn, 2*(wn*wn - c*c), c*c - 2*zp*wn*c + wn*wn])
+    return b/a[0], a/a[0]
+
+def simulate(T, kp, ki, k_theta=0.0, theta_ref=None, rate_ref=None, base_rate=None,
+             use_notch=True, anti_windup=True, feedforward=False, w_max=None, inject=None):
+    """Run the cascade on the made-up axis. The controller runs at FS, the hardware at FS_SIM.
+    theta_ref(t) [rad] drives the outer loop; rate_ref(t) [rad/s] drives the rate loop alone.
+    base_rate(t) [rad/s] is the vehicle turning under the gimbal; it drags the camera through friction.
+    inject(t) [A] is added to the motor current, to measure the loop gain."""
+    n, m = int(T*FS_SIM), FS_SIM//FS
+    zero = lambda t: 0.0*t
+    theta_ref, rate_ref = theta_ref or zero, rate_ref or zero
+    base_rate, inject = base_rate or zero, inject or zero
+    nb, na = biquad_notch()
+    xn, yn = [0.0, 0.0], [0.0, 0.0]          # notch filter memory
+    d = int(DELAY*FS_SIM)
+    w = th = x1 = x2 = 0.0                     # camera rate, camera angle, bracket mode
+    integ = u = u_ctrl = 0.0
+    wn = 2*np.pi*FN
+    hist = np.zeros(d + 1)
+    log = []
+    for k in range(n):
+        t = k/FS_SIM
+        if k % m == 0:                         # ---- controller, every 1/FS seconds ----
+            gyro = hist[0] + NOISE*rng.standard_normal()
+            theta_meas = th                    # attitude estimate: assumed good here
+            if k_theta:
+                w_cmd = k_theta*(theta_ref(t) - theta_meas)
+                if feedforward:
+                    w_cmd += (theta_ref(t + TS) - theta_ref(t))/TS
+                if w_max:
+                    w_cmd = np.clip(w_cmd, -w_max, w_max)
+            else:
+                w_cmd = rate_ref(t)
+            e = w_cmd - gyro
+            v = kp*e + integ
+            if use_notch:
+                out = nb[0]*v + nb[1]*xn[0] + nb[2]*xn[1] - na[1]*yn[0] - na[2]*yn[1]
+                xn, yn = [v, xn[0]], [out, yn[0]]
+            else:
+                out = v
+            u_ctrl = out
+            u = np.clip(out + inject(t), -I_MAX, I_MAX)
+            # anti-windup: stop integrating while the output is saturated in the same direction
+            if not (anti_windup and abs(out) >= I_MAX and np.sign(out) == np.sign(e)):
+                integ += ki*e*TS
+            log.append((t, theta_ref(t) if k_theta else 0.0, w_cmd, gyro, th, u, u_ctrl))
+        # ---- hardware ----
+        slip = w - base_rate(t)
+        torque = KT*u - B*slip - TC*np.tanh(slip/0.002)
+        w += torque/J/FS_SIM
+        th += w/FS_SIM
+        x2 += (wn*wn*(w - x1) - 2*ZETA*wn*x2)/FS_SIM
+        x1 += x2/FS_SIM
+        hist = np.append(hist[1:], x1)
+    return np.array(log).T
+
+def step_info(t, y, final, t0=0.0):
+    y, t = y[t >= t0], t[t >= t0] - t0
+    rise = t[np.argmax(y >= 0.9*final)] - t[np.argmax(y >= 0.1*final)]
+    over = max(0.0, (y.max() - final)/final*100)
+    outside = np.where(abs(y - final) > 0.02*abs(final))[0]
+    settle = t[outside[-1] + 1] if outside[-1] + 1 < len(t) else np.inf   # inf: never settles
+    return rise, over, settle
+
+deg = np.degrees
+
+# 1) Rate loop gains from the model: crossover at 20 Hz, integral corner 5x lower.
+fc = 20.0
+kp = J_ID*2*np.pi*fc/KT
+ki = kp*2*np.pi*fc/5
+print(f"Rate PI from the model: Kp = {kp:.2f} A/(rad/s), Ki = {ki:.0f} A/rad")
+f = np.logspace(-1, np.log10(900), 20000)
+for label, notch_on in [("without notch", False), ("with notch   ", True)]:
+    fx, pm, gm = margins(f, rate_loop_gain(f, kp, ki, notch_on))
+    print(f"  {label}: crossover {fx:4.1f} Hz, phase margin {pm:4.1f} deg, gain margin {gm:5.1f} dB")
+for fn in [80.0, 100.0]:                      # what if the bracket mode moves by 10%?
+    s = 2j*np.pi*f
+    L = rate_loop_gain(f, kp, ki, True)/bracket(s)*bracket(s, fn=fn)
+    fx, pm, gm = margins(f, L)
+    print(f"  with notch, mode at {fn:.0f} Hz: gain margin {gm:4.1f} dB")
+fx, pm, gm = margins(f, rate_loop_gain(f, J_ID*2*np.pi*6/KT, J_ID*2*np.pi*6/KT*2*np.pi*6/5, False))
+print(f"  6 Hz loop, no notch: crossover {fx:4.1f} Hz, phase margin {pm:4.1f} deg, gain margin {gm:5.1f} dB")
+
+# 2) The same gains on the simulated hardware.
+t, _, wc, g, th, u, _ = simulate(0.3, kp, ki, rate_ref=lambda t: np.radians(10)*(t >= 0.05), use_notch=False)
+late = t > 0.2
+print(f"Rate step 10 deg/s, no notch  : gyro swings {deg(g[late].min()):6.1f} .. {deg(g[late].max()):6.1f} deg/s"
+      f" (current {u[late].min():+.2f} .. {u[late].max():+.2f} A)")
+t, _, wc, g, th, u, _ = simulate(0.3, kp, ki, rate_ref=lambda t: np.radians(10)*(t >= 0.05))
+gs = np.convolve(g, np.ones(8)/8, mode="same")              # light smoothing for the numbers only
+r, o, _ = step_info(t, gs, np.radians(10), 0.05)
+print(f"Rate step 10 deg/s, with notch: rise {r*1000:.1f} ms, overshoot {o:.0f}%")
+
+# 3) Measure the rate-loop gain on the hardware: inject a small chirp into the current.
+def chirp(amp, f0=2.0, f1=200.0, T=20.0):
+    c = np.log(f1/f0)/T
+    return lambda t: amp*np.sin(2*np.pi*f0*(np.exp(c*t) - 1)/c)
+T_inj = 20.0
+inj = chirp(0.1, T=T_inj)
+# The base rocks +-10 deg at 0.5 Hz meanwhile, so the bearings keep sliding. Without that, the
+# camera barely moves and dry friction acts like a stiff spring, which hides the real loop gain.
+rock = lambda t: np.radians(10)*2*np.pi*0.5*np.cos(2*np.pi*0.5*t)
+t, _, wc, g, th, u, uc = simulate(T_inj, kp, ki, base_rate=rock, inject=inj)
+dd = u - uc                                    # what actually got injected
+def xspec(x, y, nseg=4096):
+    win, Sxx, Sxy = np.hanning(nseg), 0, 0
+    for k in range(0, len(x) - nseg + 1, nseg//2):
+        X, Y = np.fft.rfft(win*x[k:k+nseg]), np.fft.rfft(win*y[k:k+nseg])
+        Sxx, Sxy = Sxx + abs(X)**2, Sxy + Y*np.conj(X)
+    return np.fft.rfftfreq(nseg, TS), Sxy/Sxx
+fm, H_uc = xspec(dd, uc)                       # controller output per unit injection
+_, H_u = xspec(dd, u)                          # plant input per unit injection
+Lm = -H_uc/H_u
+use = (fm > 3) & (fm < 150)
+fxm, pmm, gmm = margins(fm[use], Lm[use])
+print(f"Measured on the hardware: crossover {fxm:4.1f} Hz, phase margin {pmm:4.1f} deg, gain margin {gmm:5.1f} dB")
+np.savez("loopgain.npz", fm=fm[use], Lm=Lm[use])
+
+# 4) The angle loop around it: crossover about 3 Hz.
+k_theta = 2*np.pi*3
+print(f"Angle loop: K_theta = {k_theta:.1f} 1/s")
+step1 = lambda t: np.radians(1)*(t >= 0.05)
+t, ref, wc, g, th, u, _ = simulate(0.6, kp, ki, k_theta, theta_ref=step1)
+r, o, s = step_info(t, th, np.radians(1), 0.05)
+print(f"  1 deg step : rise {r*1000:.0f} ms, overshoot {o:.1f}%, settles in {s*1000:.0f} ms, peak current {abs(u).max():.2f} A")
+np.savez("step1.npz", t=t, th=th)
+
+# 5) A big step drives the current into its limit.
+step30 = lambda t: np.radians(30)*(t >= 0.05)
+res = {}
+for aw, wmax, label in [(False, None, "no anti-windup         "),
+                        (True, None, "anti-windup            "),
+                        (True, np.radians(120), "anti-windup, 120 deg/s ")]:
+    t, ref, wc, g, th, u, _ = simulate(2.0, kp, ki, k_theta, theta_ref=step30, anti_windup=aw, w_max=wmax)
+    r, o, s = step_info(t, th, np.radians(30), 0.05)
+    sat = np.sum(abs(u) >= I_MAX*0.999)*TS*1000
+    res[label] = th
+    settle = "never settles" if np.isinf(s) else f"settles in {s*1000:4.0f} ms"
+    print(f"  30 deg step, {label}: peak {deg(th.max()):5.1f} deg, {settle}, current at its limit for {sat:4.0f} ms")
+np.savez("step30.npz", t=t, off=res["no anti-windup         "], on=res["anti-windup            "])
+
+# 6) Following a slow pan of 10 deg/s, without and with rate feedforward.
+ramp = lambda t: np.radians(10)*np.maximum(t - 0.1, 0)
+for ff in [False, True]:
+    t, ref, wc, g, th, u, _ = simulate(1.5, kp, ki, k_theta, theta_ref=ramp, feedforward=ff)
+    lag = round(deg(ref - th)[t > 1.0].mean(), 2) + 0.0
+    print(f"  10 deg/s pan, feedforward {'on ' if ff else 'off'}: camera lags by {lag:.2f} deg")
+
+# 7) Holding still while the base sways +-2 deg.
+for fb in [1.0, 3.0]:
+    sway = lambda t, fb=fb: np.radians(2)*2*np.pi*fb*np.cos(2*np.pi*fb*t)
+    t, ref, wc, g, th, u, _ = simulate(3.0, kp, ki, k_theta, base_rate=sway)
+    print(f"  base sways +-2 deg at {fb:.0f} Hz: camera moves +-{deg(abs(th[t > 1.0]).max()):.3f} deg")
+```
+
+Çıktısı:
+
+```text
+Rate PI from the model: Kp = 6.13 A/(rad/s), Ki = 154 A/rad
+  without notch: crossover 21.6 Hz, phase margin 70.7 deg, gain margin  -7.0 dB
+  with notch   : crossover 20.9 Hz, phase margin 58.1 deg, gain margin   9.1 dB
+  with notch, mode at 80 Hz: gain margin  6.2 dB
+  with notch, mode at 100 Hz: gain margin  4.9 dB
+  6 Hz loop, no notch: crossover  6.1 Hz, phase margin 83.1 deg, gain margin   3.3 dB
+Rate step 10 deg/s, no notch  : gyro swings  -44.5 ..   59.9 deg/s (current -2.00 .. +2.00 A)
+Rate step 10 deg/s, with notch: rise 8.0 ms, overshoot 10%
+Measured on the hardware: crossover 20.0 Hz, phase margin 57.7 deg, gain margin   9.5 dB
+Angle loop: K_theta = 18.8 1/s
+  1 deg step : rise 107 ms, overshoot 0.3%, settles in 218 ms, peak current 1.79 A
+  30 deg step, no anti-windup         : peak  89.7 deg, never settles, current at its limit for 1946 ms
+  30 deg step, anti-windup            : peak  30.0 deg, settles in  304 ms, current at its limit for  173 ms
+  30 deg step, anti-windup, 120 deg/s : peak  30.0 deg, settles in  357 ms, current at its limit for   54 ms
+  10 deg/s pan, feedforward off: camera lags by 0.53 deg
+  10 deg/s pan, feedforward on : camera lags by 0.00 deg
+  base sways +-2 deg at 1 Hz: camera moves +-0.020 deg
+  base sways +-2 deg at 3 Hz: camera moves +-0.048 deg
+```
+
+## Simulink'te kurmak
+
+Simulink'i tercih ederseniz kaskad yapının tamamı standart bloklarla, hiç MATLAB Function bloğu kullanmadan kurulabilir. Bu modeli kendim çalıştırmadım; çıktısını gösterdiğim yukarıdaki Python betiği. Bir sadeleştirme işi kolaylaştırıyor: çentik ve PI ikisi de doğrusal, yani sıraları önemli değil. Çentiği PI'ın önüne koyarsanız akım sınırını ve anti-windup'ı Discrete PID Controller bloğu kendi başına halleder.
+
+Kontrolcü, örnekleme süresi 1/2000 s:
+
+- **Açı döngüsü:** $\theta_{\text{ref}} - \hat\theta$ için bir Sum bloğu, $K_\theta$ için bir Gain bloğu, ileri besleme için $\theta_{\text{ref}}$ üzerinde bir Discrete Derivative bloğu, bunları toplamak için ikinci bir Sum ve hız sınırı için ±120°/s'de (rad/s cinsinden) bir Saturation bloğu.
+- **Hız döngüsü:** $\omega_{\text{cmd}}$ eksi jiroskop için bir Sum bloğu, çentik katsayılarını tutan bir Discrete Transfer Fcn bloğu, ardından PI olarak ayarlanmış bir Discrete PID Controller bloğu: $K_p = 6{,}13$, $K_i = 154$, çıkış sınırları ±2 A ve anti-windup yöntemi "clamping".
+
+Sistem, sürekli zaman:
+
+- $K_t$ için bir Gain bloğu, torklar için bir Sum, $b$ ve $T_c$ için bir Coulomb and Viscous Friction bloğu, $1/J$ kazancı, $\omega$ için bir Integrator ve $\theta$ için ikinci bir Integrator.
+- Braket modu için bir Transfer Fcn bloğu, 1 ms'lik bir Transport Delay ve jiroskop sinyalini oluşturmak için eklenen bir Band-Limited White Noise bloğu; geri besleme 1/2000 s'lik bir Zero-Order Hold üzerinden.
+
+Çentik katsayıları Python kodundakiyle aynı ön bükmeli Tustin dönüşümünden geliyor:
+
+```matlab
+Ts = 1/2000;  wn = 2*pi*90;
+N  = tf([1 2*0.04*wn wn^2], [1 2*0.5*wn wn^2]);
+Nd = c2d(N, Ts, c2dOptions('Method', 'tustin', 'PrewarpFrequency', wn));
+[num, den] = tfdata(Nd, 'v')    % paste into the Discrete Transfer Fcn block
+```
+
+## Sırada ne var
+
+Artık tek eksende çalışan bir kaskad yapımız var: çentikli 20 Hz'lik bir hız döngüsü, ileri beslemeli 3 Hz'lik bir açı döngüsü ve akım sınırına karşı koruma. Yol boyunca iki şeyi veri kabul ettik. Açı kestiriminin kusursuz olduğunu varsaydık ve 2 kHz'lik kontrolcü hızını öylece seçtik. İlerideki yazılar bunları sırayla ele alıyor: jiroskop kayarken açının nereden geldiği, ve döngü hızının, gecikmenin ve rezonansların bir hız döngüsünün gerçekte ne kadar hızlı olabileceğini nasıl sınırladığı.
+
+<KeyTakeaways lang="tr">
+- Bir gimbal ekseni iç içe iki döngü kullanır: jiroskop üzerinde hızlı bir PI hız döngüsü ve onun etrafında daha yavaş, oransal bir açı döngüsü. Önce içtekini ayarlayın.
+- Modelden $K_p = J\omega_c/K_t$ hız döngüsünün kesim frekansını belirler; $K_i = K_p\,\omega_c/5$ ise yaklaşık 11° faz karşılığında integral etkisini ekler.
+- Az sönümlü bir yapısal mod, kesim frekansı moddan çok aşağıda olsa bile döngüyü kararsız yapabilir. Modun üstüne oturan geniş bir çentik bunu döngüyü yavaşlatmaktan daha iyi çözer.
+- Kapalı döngüyü donanımda küçük bir sinyal ekleyerek ölçün ve bunu yaparken ekseni hareket halinde tutun; yoksa kuru sürtünme payları olduğundan çok daha iyi gösterir.
+- Açı döngüsünü hız döngüsünden beş ila on kat yavaş tutun, planlı hareket için hız ileri beslemesi ekleyin ve akım doyuma girdiğinde integratörü mutlaka koruyun.
+</KeyTakeaways>

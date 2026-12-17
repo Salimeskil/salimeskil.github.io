@@ -1,0 +1,457 @@
+---
+title: "PID for gimbals: a rate loop inside a position loop"
+description: "Tuning the two nested loops of a gimbal axis from a model: the PI rate loop, a notch for the bracket resonance, the angle loop, feedforward and anti-windup, with a simulation you can run."
+lang: en
+translationKey: pid-rate-loop-inside-position-loop
+urlSlug: pid-rate-loop-inside-position-loop
+date: 2026-12-17
+part: 3
+tags: ["gimbal", "PID", "control design"]
+draft: false
+---
+import CascadeDetail from '../../../components/diagrams/CascadeDetail.astro';
+import RateLoopBode from '../../../components/diagrams/RateLoopBode.astro';
+import WindupStep from '../../../components/diagrams/WindupStep.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+The [first article](/articles/how-a-gimbal-keeps-a-camera-still/) introduced the two loops that keep a camera still: a fast rate loop around the gyro, and a slower angle loop around it. The [second one](/articles/modeling-a-2-axis-gimbal/) measured a model of one axis. This one puts the two together. We will tune both loops from the model, deal with the bracket resonance the model warned us about, check the result on the (simulated) hardware, and then add the pieces a real gimbal needs: feedforward for smooth pans, and a way to survive the motor's current limit.
+
+The gimbal is the same made-up one as last time, and every number comes from a simulation of it. The script is at the end, so you can rerun all of it.
+
+## Why two loops
+
+You could close a single PID loop straight from the angle error to the motor current. Gimbals almost never do, for three reasons.
+
+- **The gyro is the best sensor on the gimbal.** It measures rate directly, with little delay. The angle has to be estimated, by integrating the gyro or fusing it with other sensors, and that estimate is slower and smoother. A loop that has to fight fast disturbances should run on the fast sensor.
+- **Each loop gets a simple plant.** Seen from the rate loop, the axis is an inertia with some friction: $K_t/(Js+b)$. Seen from the angle loop, a well-tuned rate loop is almost a perfect "make the camera turn at this rate" block, and the plant is just an integrator. Two simple loops are easier to tune than one hard one.
+- **Limits have somewhere to go.** The rate command between the loops is a natural place to limit how fast the camera may turn, and the current command is where the motor's limit lives. Each limit sits in its own loop.
+
+Figure 1 shows one axis with everything this article adds.
+
+<CascadeDetail num={1} lang="en" caption="The full cascade for one axis. The angle loop turns the angle error into a rate command, with a feedforward path for planned motion and a limit on the rate. The rate loop runs a PI controller and a notch filter on the gyro error, with anti-windup at the current limit." />
+
+The plan is the usual one for a cascade: design the inner loop first, check it, then design the outer loop around it.
+
+## The rate loop from the model
+
+Last time we identified the tilt axis as
+
+$$
+G(s) = \frac{K_t}{J s + b}\,e^{-s\tau}, \qquad J = 0.0039\ \text{kg·m}^2,\quad b = 0.0191\ \text{N·m·s/rad},\quad \tau = 1\ \text{ms},
+$$
+
+with $K_t = 0.08$ N·m/A. The controller is a PI acting on the rate error and giving a current command:
+
+$$
+C_\omega(s) = K_p + \frac{K_i}{s}.
+$$
+
+The friction corner $b/J$ is about 0.8 Hz. Well above that, the axis behaves like a pure inertia, $G \approx K_t/(Js)$. If we want the loop gain $C_\omega G$ to cross 1 at a frequency $\omega_c$, the proportional gain alone sets it:
+
+$$
+\frac{K_p K_t}{J\,\omega_c} = 1 \quad\Rightarrow\quad K_p = \frac{J\,\omega_c}{K_t}.
+$$
+
+The integral gain is placed so that the PI's corner sits a factor of five below crossover:
+
+$$
+K_i = K_p\,\frac{\omega_c}{5}.
+$$
+
+That costs about 11° of phase at crossover, which is a fair price for removing steady errors and rejecting slow base motion almost completely.
+
+What crossover should we aim for? The delay sets a first limit. Our 1 ms in the gyro path, plus half a sample for the controller's output hold at 2 kHz, is 1.25 ms. At 20 Hz that costs 9° of phase, which is fine. At 60 Hz it would cost 27°. So 20 Hz is a comfortable target, and it gives
+
+$$
+K_p = \frac{0.0039 \times 2\pi \times 20}{0.08} = 6.13\ \text{A per rad/s}, \qquad K_i = 154\ \text{A/rad}.
+$$
+
+On the model, this loop crosses over at 21.6 Hz with a phase margin of 71°. That looks very healthy. It is not.
+
+## The bracket mode
+
+The model above is the rigid one. The measurement in the last article also showed a bump near 90 Hz: the bracket the gyro sits on, bending. Modes like this are lightly damped, with a damping ratio of a few percent. Ours is 0.04, which you can estimate from how narrow the measured peak is. Add the mode to the loop gain:
+
+$$
+L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2}, \qquad \omega_n = 2\pi\times 90\ \text{rad/s},\ \zeta = 0.04.
+$$
+
+A lightly damped mode amplifies by about $1/(2\zeta)$ at its peak, here 12.5 times or +22 dB. Without the mode, our loop gain at 90 Hz would be about −13 dB. With it, the peak is about +9 dB above 0 dB, at a frequency where the delay and the mode itself have already turned the phase past −180°. Gain above 1 with the phase past −180° means the loop is unstable. The margin calculation agrees: the gain margin is −7 dB.
+
+On the simulated hardware this shows up the moment the loop is closed. A 10°/s rate step makes the gyro swing between −45 and +60°/s, with the current slamming between its limits. On a real gimbal you would hear it as a loud tone at the bracket frequency.
+
+The obvious fix is to slow the loop down. It does not work well. At 6 Hz crossover the gain margin is only 3.3 dB, because the peak is 22 dB tall and still pokes up near 0 dB. And a 6 Hz loop lets through several times more base motion than a 20 Hz one, as the table in the first article showed.
+
+The better fix is a **notch filter**: a filter that cuts a narrow band around the resonance and leaves the rest almost alone.
+
+$$
+N(s) = \frac{s^2 + 2\zeta_z\omega_n s + \omega_n^2}{s^2 + 2\zeta_p\omega_n s + \omega_n^2}.
+$$
+
+At $\omega_n$ its gain is $\zeta_z/\zeta_p$. With $\zeta_z = 0.04$ and $\zeta_p = 0.5$ that is 0.08, or −22 dB, which flattens the bracket peak. Away from 90 Hz it is close to 1. The price is a little phase lag below the notch: at our 20 Hz crossover it costs about 12°. Figure 2 shows the loop gain with and without it.
+
+<RateLoopBode num={2} lang="en" />
+
+| Rate loop at 20 Hz | Crossover | Phase margin | Gain margin |
+|---|---|---|---|
+| Model, no notch | 21.6 Hz | 70.7° | −7.0 dB (unstable) |
+| Model, with notch | 20.9 Hz | 58.1° | 9.1 dB |
+| Measured on the hardware, with notch | 20.0 Hz | 57.7° | 9.5 dB |
+
+With the notch, a 10°/s rate step rises in 8 ms with 10% overshoot.
+
+A notch only helps if it sits on the resonance, and resonances move: a heavier camera, a different lens, a cold day. That is why ours is wide ($\zeta_p = 0.5$) rather than sharp. If the mode moves to 80 Hz the gain margin drops to 6.2 dB, and at 100 Hz to 4.9 dB. Both are still stable, but the margin is shrinking, so on a real gimbal you would measure the mode with each payload, not once.
+
+The controller runs at 2 kHz, so the notch has to be a discrete filter. The usual way is the bilinear (Tustin) transform, pre-warped at the notch frequency so that the discrete notch lands exactly at 90 Hz. The result is a biquad: two numerator and two denominator coefficients, a few multiplications per sample. The function `biquad_notch` in the code does this.
+
+## Checking it on the hardware
+
+The margins above come from a model. Before trusting them, measure the loop gain on the real axis with the loop closed. The standard way is to add a small test signal $d$ to the current, right after the controller, and record both the controller output $u_c$ and the total current $u = u_c + d$. With no other inputs, the controller's output is the loop's reaction to $u$, so
+
+$$
+L(j\omega) = -\frac{S_{d u_c}(j\omega)}{S_{d u}(j\omega)},
+$$
+
+where $S_{dx}$ is the cross-spectrum between the injected signal and $x$, averaged over segments just like last time. Ours is a 0.1 A chirp from 2 to 200 Hz over 20 seconds.
+
+There is one trap, and it is the same one as last time: dry friction. With the loop holding the camera still, the axis hardly moves, the bearings stay stuck, and the "plant" the measurement sees is much stiffer than the real one. My first measurement gave a crossover of 11 Hz and a phase margin of 110°, which looks great and is wrong. The fix is to keep the bearings sliding: rock the base gently during the test (±10° at 0.5 Hz here), so the camera is always moving relative to it. Then the measurement matches the model, as the third row of the table shows.
+
+## The angle loop
+
+With the rate loop closed at 20 Hz, the angle loop sees something close to an ideal rate source followed by an integrator, $1/s$. A proportional controller is enough:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \hat\theta),
+$$
+
+and the angle loop then crosses over at $K_\theta$ rad/s. The rule of thumb is to keep the outer loop five to ten times slower than the inner one, so the inner loop really does look ideal from outside. We use 3 Hz, a ratio of about 7:
+
+$$
+K_\theta = 2\pi\times 3 = 18.8\ \text{s}^{-1}.
+$$
+
+No integral term is needed here. The rate loop's integrator already removes steady torque disturbances, and an outer integrator would add overshoot for little gain. The angle estimate $\hat\theta$ is taken as perfect in this article; where it comes from is the subject of the sensor fusion article later in the series.
+
+A 1° step now rises in 107 ms, overshoots by 0.3% and settles within 2% in 218 ms. Note the peak current, though: 1.79 A, close to the driver's 2 A limit. The step makes the angle loop ask for 18.8°/s at once, the rate loop multiplies that error by $K_p$, and the result is a big, brief kick of current. A 1° step is fine. A 30° step is not, and we will come back to it.
+
+## Feedforward for pans
+
+When the camera follows a planned motion, such as a slow pan, a pure feedback loop only moves once an error has appeared. With a reference turning at a constant rate $\dot\theta_{\text{ref}}$, the proportional angle loop settles with an error of
+
+$$
+e = \frac{\dot\theta_{\text{ref}}}{K_\theta}.
+$$
+
+For a 10°/s pan that is 0.53°, so the camera always trails the commanded direction by half a degree. The fix is to tell the rate loop directly what rate we want, and let the angle loop correct only what is left:
+
+$$
+\omega_{\text{cmd}} = K_\theta\,(\theta_{\text{ref}} - \hat\theta) + \dot\theta_{\text{ref}}.
+$$
+
+With this feedforward the simulated lag drops to 0.00°. Feedforward only works when the reference is known and smooth, like a pan from a joystick or a planned scan. It does nothing for disturbances, which are the feedback loop's job.
+
+## Saturation and anti-windup
+
+Now the 30° step. The angle loop asks for 565°/s, the rate loop asks for far more than 2 A, and the driver clips the current at its limit. While the current is clipped, the rate error stays large, and the integrator in the rate PI keeps adding it up. By the time the camera reaches 30°, the integrator holds a huge value, and it keeps pushing the camera past the target until the error has been negative for just as long. That is **integrator windup**.
+
+On our gimbal it is dramatic: without protection, the camera swings to 90° and never settles. A real gimbal would hit its end stops long before that.
+
+The simplest protection is **clamping**: stop integrating while the output is saturated and the error would push it further into saturation. In code it is one condition around the integrator update. With it, the 30° step peaks at exactly 30° and settles in 0.3 s. Figure 3 shows both.
+
+<WindupStep num={3} lang="en" />
+
+A second, gentler tool is a **limit on the rate command** between the loops. It caps how fast the angle loop may ask the camera to turn, so a large step becomes a ramp at a fixed rate. The motor spends far less time at its current limit, and a slew looks smoother on video.
+
+| 30° step | Peak | Settles in | Current at its limit |
+|---|---|---|---|
+| No anti-windup | 89.7° | never | 1946 ms |
+| Anti-windup (clamping) | 30.0° | 304 ms | 173 ms |
+| Anti-windup and a 120°/s rate limit | 30.0° | 357 ms | 54 ms |
+
+The rate limit costs 50 ms on this step and saves two thirds of the time at full current. For a camera, that is usually worth it. Clamping is not the only anti-windup method; back-calculation, which bleeds the integrator down in proportion to how far the output is clipped, is a common alternative.
+
+## Holding still on a moving base
+
+Finally, the job the loops exist for. With the base swaying ±2°, the camera moves:
+
+| Base sway | Camera motion | Fraction |
+|---|---|---|
+| ±2° at 1 Hz | ±0.020° | 1.0% |
+| ±2° at 3 Hz | ±0.048° | 2.4% |
+
+At the zoom setting from the first article (240 pixels per degree), the 3 Hz case makes the picture wander slowly by about ±12 pixels and smear by less than one pixel in a 1/250 s exposure. The smear is what ruins a picture, so this axis now does its job. To do better at 3 Hz you need a faster rate loop, which means a stiffer bracket or a lower-noise gyro, not a cleverer PID.
+
+## A tuning order that works
+
+1. **Measure the axis first.** Inertia, friction, delay and the first resonance, as in the last article. Every gain below comes from them.
+2. **Close the rate loop alone,** with the angle loop off. Pick a crossover well below the first resonance and where the delay costs less than about 15° of phase. Set $K_p = J\omega_c/K_t$ and $K_i = K_p\,\omega_c/5$.
+3. **Check the margins with the resonance included.** If the gain margin is too small, add a notch rather than slowing the loop, and keep the notch wide.
+4. **Measure the closed loop on the hardware** by injection, with the axis moving so dry friction does not fool you. Aim for roughly 45 to 60° of phase margin and at least 6 dB of gain margin.
+5. **Close the angle loop** five to ten times slower than the rate loop. Proportional only.
+6. **Add feedforward** for commanded motion, then **anti-windup** and a **rate limit**, and test with the largest steps the gimbal will see.
+7. **Repeat steps 1 to 4 when the payload changes.**
+
+## The code
+
+The script below runs every test in this article on the made-up gimbal. It only needs NumPy. The function `simulate` is the hardware and the controller together: the controller runs at 2 kHz and sees only the noisy, delayed gyro, while the hardware is simulated at 20 kHz with dry friction and the bracket mode. It also saves a few `.npz` files that the figures were drawn from.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(3)
+
+# ---- The made-up tilt axis from the last article (the "real" hardware). ----
+KT, J, B, TC = 0.08, 0.004, 0.02, 0.003   # N*m/A, kg*m^2, N*m*s/rad, N*m
+DELAY = 0.001                  # s, delay in the gyro path
+FN, ZETA = 90.0, 0.04          # Hz, flex of the bracket the gyro sits on
+NOISE = np.radians(0.05)       # rad/s rms gyro noise
+I_MAX = 2.0                    # A, current limit of the motor driver
+FS_SIM, FS = 20000, 2000       # simulation rate, controller rate (Hz)
+TS = 1/FS
+
+# ---- What we know about it: the model identified in the last article. ----
+J_ID, B_ID, TAU_ID = 0.0039, 0.0191, 0.001
+
+def bracket(s, fn=FN, z=ZETA):
+    wn = 2*np.pi*fn
+    return wn**2/(s**2 + 2*z*wn*s + wn**2)
+
+def notch(s, fn=FN, zz=0.04, zp=0.5):
+    wn = 2*np.pi*fn
+    return (s**2 + 2*zz*wn*s + wn**2)/(s**2 + 2*zp*wn*s + wn**2)
+
+def rate_loop_gain(f, kp, ki, use_notch):
+    """Open-loop gain of the rate loop, from the identified model plus the bracket mode.
+    The extra TS/2 is the average delay of holding the output for one sample."""
+    s = 2j*np.pi*f
+    L = (kp + ki/s)*KT*np.exp(-s*(TAU_ID + TS/2))/(J_ID*s + B_ID)*bracket(s)
+    return L*notch(s) if use_notch else L
+
+def margins(f, L):
+    mag, ph = abs(L), np.unwrap(np.angle(L))
+    i = np.where((mag[:-1] >= 1) & (mag[1:] < 1))[0][0]          # first crossover
+    pm = 180 + np.degrees(ph[i])
+    # gain margin: worst case over every frequency where the phase passes -180 (+-360k)
+    k = np.floor((np.degrees(ph) + 180)/360)
+    cross = np.where(np.diff(k) != 0)[0]
+    gm = min(-20*np.log10(mag[cross])) if len(cross) else np.inf
+    return f[i], pm, gm
+
+def biquad_notch(fn=FN, zz=0.04, zp=0.5, fs=FS):
+    """The notch above as a discrete filter (bilinear transform, pre-warped at fn)."""
+    wn = 2*np.pi*fn
+    c = wn/np.tan(wn/(2*fs))
+    b = np.array([c*c + 2*zz*wn*c + wn*wn, 2*(wn*wn - c*c), c*c - 2*zz*wn*c + wn*wn])
+    a = np.array([c*c + 2*zp*wn*c + wn*wn, 2*(wn*wn - c*c), c*c - 2*zp*wn*c + wn*wn])
+    return b/a[0], a/a[0]
+
+def simulate(T, kp, ki, k_theta=0.0, theta_ref=None, rate_ref=None, base_rate=None,
+             use_notch=True, anti_windup=True, feedforward=False, w_max=None, inject=None):
+    """Run the cascade on the made-up axis. The controller runs at FS, the hardware at FS_SIM.
+    theta_ref(t) [rad] drives the outer loop; rate_ref(t) [rad/s] drives the rate loop alone.
+    base_rate(t) [rad/s] is the vehicle turning under the gimbal; it drags the camera through friction.
+    inject(t) [A] is added to the motor current, to measure the loop gain."""
+    n, m = int(T*FS_SIM), FS_SIM//FS
+    zero = lambda t: 0.0*t
+    theta_ref, rate_ref = theta_ref or zero, rate_ref or zero
+    base_rate, inject = base_rate or zero, inject or zero
+    nb, na = biquad_notch()
+    xn, yn = [0.0, 0.0], [0.0, 0.0]          # notch filter memory
+    d = int(DELAY*FS_SIM)
+    w = th = x1 = x2 = 0.0                     # camera rate, camera angle, bracket mode
+    integ = u = u_ctrl = 0.0
+    wn = 2*np.pi*FN
+    hist = np.zeros(d + 1)
+    log = []
+    for k in range(n):
+        t = k/FS_SIM
+        if k % m == 0:                         # ---- controller, every 1/FS seconds ----
+            gyro = hist[0] + NOISE*rng.standard_normal()
+            theta_meas = th                    # attitude estimate: assumed good here
+            if k_theta:
+                w_cmd = k_theta*(theta_ref(t) - theta_meas)
+                if feedforward:
+                    w_cmd += (theta_ref(t + TS) - theta_ref(t))/TS
+                if w_max:
+                    w_cmd = np.clip(w_cmd, -w_max, w_max)
+            else:
+                w_cmd = rate_ref(t)
+            e = w_cmd - gyro
+            v = kp*e + integ
+            if use_notch:
+                out = nb[0]*v + nb[1]*xn[0] + nb[2]*xn[1] - na[1]*yn[0] - na[2]*yn[1]
+                xn, yn = [v, xn[0]], [out, yn[0]]
+            else:
+                out = v
+            u_ctrl = out
+            u = np.clip(out + inject(t), -I_MAX, I_MAX)
+            # anti-windup: stop integrating while the output is saturated in the same direction
+            if not (anti_windup and abs(out) >= I_MAX and np.sign(out) == np.sign(e)):
+                integ += ki*e*TS
+            log.append((t, theta_ref(t) if k_theta else 0.0, w_cmd, gyro, th, u, u_ctrl))
+        # ---- hardware ----
+        slip = w - base_rate(t)
+        torque = KT*u - B*slip - TC*np.tanh(slip/0.002)
+        w += torque/J/FS_SIM
+        th += w/FS_SIM
+        x2 += (wn*wn*(w - x1) - 2*ZETA*wn*x2)/FS_SIM
+        x1 += x2/FS_SIM
+        hist = np.append(hist[1:], x1)
+    return np.array(log).T
+
+def step_info(t, y, final, t0=0.0):
+    y, t = y[t >= t0], t[t >= t0] - t0
+    rise = t[np.argmax(y >= 0.9*final)] - t[np.argmax(y >= 0.1*final)]
+    over = max(0.0, (y.max() - final)/final*100)
+    outside = np.where(abs(y - final) > 0.02*abs(final))[0]
+    settle = t[outside[-1] + 1] if outside[-1] + 1 < len(t) else np.inf   # inf: never settles
+    return rise, over, settle
+
+deg = np.degrees
+
+# 1) Rate loop gains from the model: crossover at 20 Hz, integral corner 5x lower.
+fc = 20.0
+kp = J_ID*2*np.pi*fc/KT
+ki = kp*2*np.pi*fc/5
+print(f"Rate PI from the model: Kp = {kp:.2f} A/(rad/s), Ki = {ki:.0f} A/rad")
+f = np.logspace(-1, np.log10(900), 20000)
+for label, notch_on in [("without notch", False), ("with notch   ", True)]:
+    fx, pm, gm = margins(f, rate_loop_gain(f, kp, ki, notch_on))
+    print(f"  {label}: crossover {fx:4.1f} Hz, phase margin {pm:4.1f} deg, gain margin {gm:5.1f} dB")
+for fn in [80.0, 100.0]:                      # what if the bracket mode moves by 10%?
+    s = 2j*np.pi*f
+    L = rate_loop_gain(f, kp, ki, True)/bracket(s)*bracket(s, fn=fn)
+    fx, pm, gm = margins(f, L)
+    print(f"  with notch, mode at {fn:.0f} Hz: gain margin {gm:4.1f} dB")
+fx, pm, gm = margins(f, rate_loop_gain(f, J_ID*2*np.pi*6/KT, J_ID*2*np.pi*6/KT*2*np.pi*6/5, False))
+print(f"  6 Hz loop, no notch: crossover {fx:4.1f} Hz, phase margin {pm:4.1f} deg, gain margin {gm:5.1f} dB")
+
+# 2) The same gains on the simulated hardware.
+t, _, wc, g, th, u, _ = simulate(0.3, kp, ki, rate_ref=lambda t: np.radians(10)*(t >= 0.05), use_notch=False)
+late = t > 0.2
+print(f"Rate step 10 deg/s, no notch  : gyro swings {deg(g[late].min()):6.1f} .. {deg(g[late].max()):6.1f} deg/s"
+      f" (current {u[late].min():+.2f} .. {u[late].max():+.2f} A)")
+t, _, wc, g, th, u, _ = simulate(0.3, kp, ki, rate_ref=lambda t: np.radians(10)*(t >= 0.05))
+gs = np.convolve(g, np.ones(8)/8, mode="same")              # light smoothing for the numbers only
+r, o, _ = step_info(t, gs, np.radians(10), 0.05)
+print(f"Rate step 10 deg/s, with notch: rise {r*1000:.1f} ms, overshoot {o:.0f}%")
+
+# 3) Measure the rate-loop gain on the hardware: inject a small chirp into the current.
+def chirp(amp, f0=2.0, f1=200.0, T=20.0):
+    c = np.log(f1/f0)/T
+    return lambda t: amp*np.sin(2*np.pi*f0*(np.exp(c*t) - 1)/c)
+T_inj = 20.0
+inj = chirp(0.1, T=T_inj)
+# The base rocks +-10 deg at 0.5 Hz meanwhile, so the bearings keep sliding. Without that, the
+# camera barely moves and dry friction acts like a stiff spring, which hides the real loop gain.
+rock = lambda t: np.radians(10)*2*np.pi*0.5*np.cos(2*np.pi*0.5*t)
+t, _, wc, g, th, u, uc = simulate(T_inj, kp, ki, base_rate=rock, inject=inj)
+dd = u - uc                                    # what actually got injected
+def xspec(x, y, nseg=4096):
+    win, Sxx, Sxy = np.hanning(nseg), 0, 0
+    for k in range(0, len(x) - nseg + 1, nseg//2):
+        X, Y = np.fft.rfft(win*x[k:k+nseg]), np.fft.rfft(win*y[k:k+nseg])
+        Sxx, Sxy = Sxx + abs(X)**2, Sxy + Y*np.conj(X)
+    return np.fft.rfftfreq(nseg, TS), Sxy/Sxx
+fm, H_uc = xspec(dd, uc)                       # controller output per unit injection
+_, H_u = xspec(dd, u)                          # plant input per unit injection
+Lm = -H_uc/H_u
+use = (fm > 3) & (fm < 150)
+fxm, pmm, gmm = margins(fm[use], Lm[use])
+print(f"Measured on the hardware: crossover {fxm:4.1f} Hz, phase margin {pmm:4.1f} deg, gain margin {gmm:5.1f} dB")
+np.savez("loopgain.npz", fm=fm[use], Lm=Lm[use])
+
+# 4) The angle loop around it: crossover about 3 Hz.
+k_theta = 2*np.pi*3
+print(f"Angle loop: K_theta = {k_theta:.1f} 1/s")
+step1 = lambda t: np.radians(1)*(t >= 0.05)
+t, ref, wc, g, th, u, _ = simulate(0.6, kp, ki, k_theta, theta_ref=step1)
+r, o, s = step_info(t, th, np.radians(1), 0.05)
+print(f"  1 deg step : rise {r*1000:.0f} ms, overshoot {o:.1f}%, settles in {s*1000:.0f} ms, peak current {abs(u).max():.2f} A")
+np.savez("step1.npz", t=t, th=th)
+
+# 5) A big step drives the current into its limit.
+step30 = lambda t: np.radians(30)*(t >= 0.05)
+res = {}
+for aw, wmax, label in [(False, None, "no anti-windup         "),
+                        (True, None, "anti-windup            "),
+                        (True, np.radians(120), "anti-windup, 120 deg/s ")]:
+    t, ref, wc, g, th, u, _ = simulate(2.0, kp, ki, k_theta, theta_ref=step30, anti_windup=aw, w_max=wmax)
+    r, o, s = step_info(t, th, np.radians(30), 0.05)
+    sat = np.sum(abs(u) >= I_MAX*0.999)*TS*1000
+    res[label] = th
+    settle = "never settles" if np.isinf(s) else f"settles in {s*1000:4.0f} ms"
+    print(f"  30 deg step, {label}: peak {deg(th.max()):5.1f} deg, {settle}, current at its limit for {sat:4.0f} ms")
+np.savez("step30.npz", t=t, off=res["no anti-windup         "], on=res["anti-windup            "])
+
+# 6) Following a slow pan of 10 deg/s, without and with rate feedforward.
+ramp = lambda t: np.radians(10)*np.maximum(t - 0.1, 0)
+for ff in [False, True]:
+    t, ref, wc, g, th, u, _ = simulate(1.5, kp, ki, k_theta, theta_ref=ramp, feedforward=ff)
+    lag = round(deg(ref - th)[t > 1.0].mean(), 2) + 0.0
+    print(f"  10 deg/s pan, feedforward {'on ' if ff else 'off'}: camera lags by {lag:.2f} deg")
+
+# 7) Holding still while the base sways +-2 deg.
+for fb in [1.0, 3.0]:
+    sway = lambda t, fb=fb: np.radians(2)*2*np.pi*fb*np.cos(2*np.pi*fb*t)
+    t, ref, wc, g, th, u, _ = simulate(3.0, kp, ki, k_theta, base_rate=sway)
+    print(f"  base sways +-2 deg at {fb:.0f} Hz: camera moves +-{deg(abs(th[t > 1.0]).max()):.3f} deg")
+```
+
+It prints:
+
+```text
+Rate PI from the model: Kp = 6.13 A/(rad/s), Ki = 154 A/rad
+  without notch: crossover 21.6 Hz, phase margin 70.7 deg, gain margin  -7.0 dB
+  with notch   : crossover 20.9 Hz, phase margin 58.1 deg, gain margin   9.1 dB
+  with notch, mode at 80 Hz: gain margin  6.2 dB
+  with notch, mode at 100 Hz: gain margin  4.9 dB
+  6 Hz loop, no notch: crossover  6.1 Hz, phase margin 83.1 deg, gain margin   3.3 dB
+Rate step 10 deg/s, no notch  : gyro swings  -44.5 ..   59.9 deg/s (current -2.00 .. +2.00 A)
+Rate step 10 deg/s, with notch: rise 8.0 ms, overshoot 10%
+Measured on the hardware: crossover 20.0 Hz, phase margin 57.7 deg, gain margin   9.5 dB
+Angle loop: K_theta = 18.8 1/s
+  1 deg step : rise 107 ms, overshoot 0.3%, settles in 218 ms, peak current 1.79 A
+  30 deg step, no anti-windup         : peak  89.7 deg, never settles, current at its limit for 1946 ms
+  30 deg step, anti-windup            : peak  30.0 deg, settles in  304 ms, current at its limit for  173 ms
+  30 deg step, anti-windup, 120 deg/s : peak  30.0 deg, settles in  357 ms, current at its limit for   54 ms
+  10 deg/s pan, feedforward off: camera lags by 0.53 deg
+  10 deg/s pan, feedforward on : camera lags by 0.00 deg
+  base sways +-2 deg at 1 Hz: camera moves +-0.020 deg
+  base sways +-2 deg at 3 Hz: camera moves +-0.048 deg
+```
+
+## Building it in Simulink
+
+If you prefer Simulink, the whole cascade can be built from standard blocks, with no MATLAB Function block. I have not run this model; the Python script above is the one whose output is shown. One simplification makes it easier: the notch and the PI are both linear, so their order does not matter, and putting the notch before the PI lets the Discrete PID Controller block handle the current limit and the anti-windup by itself.
+
+Controller, sample time 1/2000 s:
+
+- **Angle loop:** a Sum block for $\theta_{\text{ref}} - \hat\theta$, a Gain block for $K_\theta$, a Discrete Derivative block on $\theta_{\text{ref}}$ for the feedforward, a second Sum to add them, and a Saturation block at ±120°/s (in rad/s) for the rate limit.
+- **Rate loop:** a Sum block for $\omega_{\text{cmd}}$ minus the gyro, a Discrete Transfer Fcn block holding the notch coefficients, then a Discrete PID Controller block set to PI with $K_p = 6.13$ and $K_i = 154$, output limits of ±2 A and anti-windup method "clamping".
+
+Plant, continuous:
+
+- A Gain block for $K_t$, a Sum for the torques, a Coulomb and Viscous Friction block for $b$ and $T_c$, a Gain of $1/J$, an Integrator for $\omega$ and a second Integrator for $\theta$.
+- A Transfer Fcn block for the bracket mode, a Transport Delay of 1 ms, and a Band-Limited White Noise block added to form the gyro signal, fed back through a Zero-Order Hold at 1/2000 s.
+
+The notch coefficients come from the same pre-warped Tustin transform as in the Python code:
+
+```matlab
+Ts = 1/2000;  wn = 2*pi*90;
+N  = tf([1 2*0.04*wn wn^2], [1 2*0.5*wn wn^2]);
+Nd = c2d(N, Ts, c2dOptions('Method', 'tustin', 'PrewarpFrequency', wn));
+[num, den] = tfdata(Nd, 'v')    % paste into the Discrete Transfer Fcn block
+```
+
+## What comes next
+
+We now have a working cascade on one axis: a 20 Hz rate loop with a notch, a 3 Hz angle loop with feedforward, and protection against the current limit. Two things were taken for granted along the way. The angle estimate was assumed perfect, and the controller rate of 2 kHz was simply chosen. Later articles take each in turn: where the angle comes from when the gyro drifts, and how the loop rate, delay and resonances limit how fast a rate loop can really be.
+
+<KeyTakeaways lang="en">
+- A gimbal axis uses two nested loops: a fast PI rate loop on the gyro and a slower proportional angle loop around it. Tune the inner one first.
+- From the model, $K_p = J\omega_c/K_t$ sets the rate loop's crossover, and $K_i = K_p\,\omega_c/5$ adds the integral action for about 11° of phase.
+- A lightly damped structural mode can make a loop unstable even when its crossover is far below the mode. A wide notch at the mode fixes it better than slowing the loop down.
+- Measure the closed loop on the hardware by injecting a small signal, and keep the axis moving while you do, or dry friction will make the margins look far better than they are.
+- Keep the angle loop five to ten times slower than the rate loop, add rate feedforward for planned motion, and always protect the integrator when the current saturates.
+</KeyTakeaways>
