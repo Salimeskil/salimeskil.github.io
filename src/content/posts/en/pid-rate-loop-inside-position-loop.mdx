@@ -63,10 +63,10 @@ That costs about 11° of phase at crossover, which is a fair price for removing 
 What crossover should we aim for? The delay sets a first limit. Our 1 ms in the gyro path, plus half a sample for the controller's output hold at 2 kHz, is 1.25 ms. At 20 Hz that costs 9° of phase, which is fine. At 60 Hz it would cost 27°. So 20 Hz is a comfortable target, and it gives
 
 $$
-K_p = \frac{0.0039 \times 2\pi \times 20}{0.08} = 6.13\ \text{A per rad/s},
+K_p = \frac{0.0039 \times 2\pi \times 20}{0.08} = 6.13,
 $$
 
-and $K_i = 154$ A/rad.
+in amps per rad/s, and $K_i = 154$ A/rad.
 
 On the model, this loop crosses over at 21.6 Hz with a phase margin of 71°. That looks very healthy. It is not.
 
@@ -75,7 +75,10 @@ On the model, this loop crosses over at 21.6 Hz with a phase margin of 71°. Tha
 The model above is the rigid one. The measurement in the last article also showed a bump near 90 Hz: the bracket the gyro sits on, bending. Modes like this are lightly damped, with a damping ratio of a few percent. Ours is 0.04, which you can estimate from how narrow the measured peak is. Add the mode to the loop gain:
 
 $$
-L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2},
+\begin{aligned}
+L(s) &= C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b} \\
+&\quad\times \frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2},
+\end{aligned}
 $$
 
 with $\omega_n = 2\pi\times 90$ rad/s and $\zeta = 0.04$.

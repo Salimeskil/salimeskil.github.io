@@ -63,10 +63,10 @@ Bu, kesim frekansında yaklaşık 11° faza mal olur. Kalıcı hataları silmek 
 Hangi kesim frekansını hedeflemeli? İlk sınırı gecikme koyar. Jiroskop yolundaki 1 ms'ye, kontrolcünün 2 kHz'deki çıkış tutmasından gelen yarım örneği eklersek 1,25 ms eder. Bu 20 Hz'de 9° faz demek; sorun değil. 60 Hz'de 27° olurdu. Yani 20 Hz rahat bir hedef ve şunu verir:
 
 $$
-K_p = \frac{0{,}0039 \times 2\pi \times 20}{0{,}08} = 6{,}13\ \text{A / (rad/s)},
+K_p = \frac{0{,}0039 \times 2\pi \times 20}{0{,}08} = 6{,}13,
 $$
 
-ve $K_i = 154$ A/rad.
+Birimi A/(rad/s). İntegral kazancı da $K_i = 154$ A/rad.
 
 Model üzerinde bu döngü 21,6 Hz'de kesiyor ve faz payı 71°. Çok sağlıklı görünüyor. Değil.
 
@@ -75,7 +75,10 @@ Model üzerinde bu döngü 21,6 Hz'de kesiyor ve faz payı 71°. Çok sağlıkl�
 Yukarıdaki model rijit model. Geçen yazıdaki ölçüm 90 Hz civarında bir tümsek de göstermişti: jiroskobun oturduğu braketin esnemesi. Bu tür modların sönümü azdır, sönüm oranı yüzde birkaç civarındadır. Bizimki 0,04; ölçülen tepenin ne kadar dar olduğundan kestirilebilir. Modu döngü kazancına ekleyelim:
 
 $$
-L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2},
+\begin{aligned}
+L(s) &= C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b} \\
+&\quad\times \frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2},
+\end{aligned}
 $$
 
 burada $\omega_n = 2\pi\times 90$ rad/s ve $\zeta = 0{,}04$.
