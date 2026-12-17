@@ -37,10 +37,10 @@ Plan, kaskad yapılar için alışılmış olan: önce iç döngüyü tasarla ve
 Geçen sefer tilt eksenini şöyle tanımladık:
 
 $$
-G(s) = \frac{K_t}{J s + b}\,e^{-s\tau}, \qquad J = 0{,}0039\ \text{kg·m}^2,\quad b = 0{,}0191\ \text{N·m·s/rad},\quad \tau = 1\ \text{ms},
+G(s) = \frac{K_t}{J s + b}\,e^{-s\tau}.
 $$
 
-ve $K_t = 0{,}08$ N·m/A. Kontrolcü, hız hatası üzerinde çalışıp bir akım komutu veren bir PI:
+Burada $J = 0{,}0039$ kg·m², $b = 0{,}0191$ N·m·s/rad, $\tau = 1$ ms ve $K_t = 0{,}08$ N·m/A. Kontrolcü, hız hatası üzerinde çalışıp bir akım komutu veren bir PI:
 
 $$
 C_\omega(s) = K_p + \frac{K_i}{s}.
@@ -63,8 +63,10 @@ Bu, kesim frekansında yaklaşık 11° faza mal olur. Kalıcı hataları silmek 
 Hangi kesim frekansını hedeflemeli? İlk sınırı gecikme koyar. Jiroskop yolundaki 1 ms'ye, kontrolcünün 2 kHz'deki çıkış tutmasından gelen yarım örneği eklersek 1,25 ms eder. Bu 20 Hz'de 9° faz demek; sorun değil. 60 Hz'de 27° olurdu. Yani 20 Hz rahat bir hedef ve şunu verir:
 
 $$
-K_p = \frac{0{,}0039 \times 2\pi \times 20}{0{,}08} = 6{,}13\ \text{A / (rad/s)}, \qquad K_i = 154\ \text{A/rad}.
+K_p = \frac{0{,}0039 \times 2\pi \times 20}{0{,}08} = 6{,}13\ \text{A / (rad/s)},
 $$
+
+ve $K_i = 154$ A/rad.
 
 Model üzerinde bu döngü 21,6 Hz'de kesiyor ve faz payı 71°. Çok sağlıklı görünüyor. Değil.
 
@@ -73,8 +75,10 @@ Model üzerinde bu döngü 21,6 Hz'de kesiyor ve faz payı 71°. Çok sağlıkl�
 Yukarıdaki model rijit model. Geçen yazıdaki ölçüm 90 Hz civarında bir tümsek de göstermişti: jiroskobun oturduğu braketin esnemesi. Bu tür modların sönümü azdır, sönüm oranı yüzde birkaç civarındadır. Bizimki 0,04; ölçülen tepenin ne kadar dar olduğundan kestirilebilir. Modu döngü kazancına ekleyelim:
 
 $$
-L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2}, \qquad \omega_n = 2\pi\times 90\ \text{rad/s},\ \zeta = 0{,}04.
+L(s) = C_\omega(s)\,\frac{K_t\,e^{-s\tau}}{Js+b}\,\frac{\omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2},
 $$
+
+burada $\omega_n = 2\pi\times 90$ rad/s ve $\zeta = 0{,}04$.
 
 Az sönümlü bir mod tepesinde yaklaşık $1/(2\zeta)$ kat büyütür; burada 12,5 kat, yani +22 dB. Mod olmasaydı döngü kazancımız 90 Hz'de yaklaşık −13 dB olurdu. Modla birlikte tepe 0 dB'nin yaklaşık 9 dB üstüne çıkıyor; üstelik gecikme ve modun kendisi fazı çoktan −180°'nin ötesine götürmüşken. Faz −180°'yi geçmişken kazancın 1'in üstünde olması döngünün kararsız olduğu anlamına gelir. Pay hesabı da aynı şeyi söylüyor: kazanç payı −7 dB.
 
