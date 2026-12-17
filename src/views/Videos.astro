@@ -10,6 +10,7 @@ const tr = lang === 'tr';
 const intro = tr
   ? 'Seeker Lab, sensörler, kameralar, stabilizasyon ve radar üzerine kısa anlatım videoları yaptığım YouTube kanalı. Yazılar aynı konuların daha uzun, denklemli hali.'
   : 'Seeker Lab is my YouTube channel of short explainers on sensors, cameras, stabilization and radar. The articles are the longer versions, with the maths left in.';
+const trailer = VIDEOS.find((v) => v.kind === 'trailer');
 const longs = VIDEOS.filter((v) => v.kind === 'long');
 const shorts = VIDEOS.filter((v) => v.kind === 'short');
 ---
@@ -17,6 +18,13 @@ const shorts = VIDEOS.filter((v) => v.kind === 'short');
   <div class="page">
     <h1>{s.nav.videos}</h1>
     <p>{intro} {tr ? <>Tüm videolar <a href={SITE.youtube}>youtube.com/@SeekerLabHQ</a> adresinde.</> : <>Everything is at <a href={SITE.youtube}>youtube.com/@SeekerLabHQ</a>.</>}</p>
+    {trailer && (
+      <>
+        <h2>{tr ? 'Buradan başlayın' : 'Start here'}</h2>
+        <p>{tr ? 'Kanalın ne anlattığı 35 saniyede. Her gün bir Short, her hafta daha uzun bir video çıkıyor.' : 'What the channel is about, in 35 seconds. A new Short goes up every day and a longer video every week.'}</p>
+        <VideoEmbed id={trailer.id} title={trailer.title[lang]} lang={lang} />
+      </>
+    )}
     <h2>{tr ? 'Uzun videolar' : 'Long videos'}</h2>
     {longs.map((v) => <VideoEmbed id={v.id} title={v.title[lang]} lang={lang} />)}
     <h2>Shorts</h2>

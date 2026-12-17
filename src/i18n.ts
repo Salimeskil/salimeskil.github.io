@@ -24,6 +24,10 @@ export const ui = {
     comments: 'Comments',
     noPosts: 'Nothing published yet.',
     figure: 'Figure',
+    prevPost: 'Previous article',
+    nextPost: 'Next article',
+    copy: 'Copy',
+    copied: 'Copied',
   },
   tr: {
     subtitle: 'gimbal, kontrol döngüleri ve yönlendirme üzerine notlar',
@@ -47,6 +51,10 @@ export const ui = {
     comments: 'Yorumlar',
     noPosts: 'Henüz yayınlanan yazı yok.',
     figure: 'Şekil',
+    prevPost: 'Önceki yazı',
+    nextPost: 'Sonraki yazı',
+    copy: 'Kopyala',
+    copied: 'Kopyalandı',
   },
 } as const;
 

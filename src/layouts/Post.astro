@@ -4,7 +4,7 @@ import Base from './Base.astro';
 import PostFooter from '../components/PostFooter.astro';
 import { SITE } from '../consts';
 import { t, lp, fmtDate, type Lang } from '../i18n';
-import { counterpart, minutes, type Post } from '../posts';
+import { counterpart, getPosts, minutes, type Post } from '../posts';
 interface Props { post: Post; headings?: { depth: number; slug: string; text: string }[] }
 const { post, headings = [] } = Astro.props;
 const d = post.data;
@@ -13,6 +13,11 @@ const s = t(lang);
 const other = await counterpart(post);
 const altHref = other ? lp(other.data.lang as Lang, `/articles/${other.data.urlSlug}/`) : lp(lang === 'en' ? 'tr' : 'en', '/articles/');
 const url = new URL(Astro.url.pathname, Astro.site).toString();
+// Older and newer article in the same language, so the series reads in order.
+const all = await getPosts(lang);
+const idx = all.findIndex((p) => p.id === post.id);
+const newer = idx > 0 ? all[idx - 1] : undefined;
+const older = idx >= 0 && idx < all.length - 1 ? all[idx + 1] : undefined;
 const toc = headings.filter((h) => h.depth === 2);
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -45,6 +50,12 @@ const jsonLd = {
       </nav>
     )}
     <div class="prose"><slot /></div>
+    {(older || newer) && (
+      <nav class="series" aria-label={`${s.prevPost} / ${s.nextPost}`}>
+        {older ? <a class="prev" href={lp(lang, `/articles/${older.data.urlSlug}/`)}><span class="meta">← {s.prevPost}</span>{older.data.title}</a> : <span />}
+        {newer ? <a class="next" href={lp(lang, `/articles/${newer.data.urlSlug}/`)}><span class="meta">{s.nextPost} →</span>{newer.data.title}</a> : <span />}
+      </nav>
+    )}
     <PostFooter lang={lang} video={d.video} videoTitle={d.videoTitle} />
     {SITE.giscus && (
       <section class="comments">
@@ -53,6 +64,26 @@ const jsonLd = {
       </section>
     )}
   </article>
+  <script is:inline define:vars={{ copyLabel: s.copy, copiedLabel: s.copied }}>
+    // A small Copy button on every code block.
+    for (const pre of document.querySelectorAll('.prose pre')) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'copy';
+      b.textContent = copyLabel;
+      b.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(pre.querySelector('code')?.innerText ?? pre.innerText);
+          b.textContent = copiedLabel;
+          setTimeout(() => (b.textContent = copyLabel), 1500);
+        } catch {}
+      });
+      const wrap = document.createElement('div');
+      wrap.className = 'codewrap';
+      pre.replaceWith(wrap);
+      wrap.append(pre, b);
+    }
+  </script>
 </Base>
 <style>
 .post header{margin-bottom:1.6rem}
@@ -63,4 +94,13 @@ const jsonLd = {
 .toc ol{margin:.3rem 0 0;padding-left:1.3rem}
 .toc li{margin:.1rem 0}
 .prose :global(h2){scroll-margin-top:16px}
+.series{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:2.6rem 0 0;padding-top:1.2rem;border-top:1px solid var(--rule)}
+.series a{display:block;text-decoration:none;color:var(--ink);line-height:1.35}
+.series a:hover{text-decoration:underline}
+.series .meta{display:block;margin-bottom:.2rem}
+.series .next{text-align:right}
+@media (max-width:560px){.series{grid-template-columns:1fr}.series .next{text-align:left}}
+.prose :global(.codewrap){position:relative}
+.prose :global(.copy){position:absolute;top:6px;right:6px;font:12px var(--sans);padding:2px 8px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink2);cursor:pointer;opacity:.75}
+.prose :global(.copy:hover){opacity:1;color:var(--ink)}
 </style>

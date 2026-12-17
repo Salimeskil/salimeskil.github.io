@@ -10,7 +10,7 @@ const showDrafts = process.env.PREVIEW_BUILD === '1';
 
 export async function getPosts(lang: Lang) {
   const all = await getCollection('posts', (p) => p.data.lang === lang && (showDrafts || !p.data.draft));
-  return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+  return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf() || (b.data.part ?? 0) - (a.data.part ?? 0));
 }
 
 export async function counterpart(post: Post) {

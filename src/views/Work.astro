@@ -1,11 +1,14 @@
 ---
 import Base from '../layouts/Base.astro';
 import { SITE } from '../consts';
-import { t, type Lang } from '../i18n';
+import { t, lp, type Lang } from '../i18n';
+import { getPosts } from '../posts';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang);
 const tr = lang === 'tr';
+// Articles double as work samples: they show how I model, identify and tune a system.
+const samples = (await getPosts(lang)).slice().reverse();
 const desc = tr
   ? 'MATLAB/Simulink ile kontrol döngüsü tasarımı ve Altium ile PCB tasarımı. Sipariş Fiverr üzerinden, sorular e-postayla.'
   : 'Control loop design in MATLAB/Simulink and PCB layout in Altium. Orders go through Fiverr; questions by email.';
@@ -23,6 +26,9 @@ const desc = tr
         <p>Bir taslaktan ya da hazır bir şemadan şematik çizimi ve 2 ya da 4 katlı kart yerleşimi. Teslim edilenler: Altium projesi, Gerber ve delik dosyaları, malzeme listesi (BOM) ve dizgi (pick-and-place) dosyası. Hepsi kart üreticisine gönderilmeye hazır.</p>
         <h2>Nasıl ilerliyoruz</h2>
         <p>Sisteminizi ve neye ihtiyacınız olduğunu Fiverr’dan ya da e-postayla anlatın. İşin bana uygun olup olmadığını ve sizden neye ihtiyacım olacağını söylerim. Uygunsa siparişi Fiverr üzerinden verirsiniz; teslim ve düzeltmeler orada olur.</p>
+        <h2>Nasıl çalıştığımı görmek için</h2>
+        <p>Bir işi nasıl ele aldığımı görmek isterseniz yazılara bakabilirsiniz. Modellemeyi, sistem tanımayı ve döngü ayarını adım adım, çalışan koduyla anlatıyorlar:</p>
+        <ul>{samples.map((p) => <li><a href={lp(lang, `/articles/${p.data.urlSlug}/`)}>{p.data.title}</a></li>)}</ul>
       </>
     ) : (
       <>
@@ -34,6 +40,9 @@ const desc = tr
         <p>Schematic capture and 2- or 4-layer board layout, starting from a sketch or an existing schematic. You get the Altium project, Gerber and drill files, a bill of materials and a pick-and-place file, ready to send to a board house.</p>
         <h2>How it works</h2>
         <p>Tell me about your system and what you need, on Fiverr or by email. I'll say whether it's a good fit and what I'd need from you. If it is, you order through Fiverr, and delivery and revisions happen there.</p>
+        <h2>See how I work first</h2>
+        <p>If you want to see how I approach a job before you write, the articles walk through modeling, system identification and loop tuning step by step, with code that runs:</p>
+        <ul>{samples.map((p) => <li><a href={lp(lang, `/articles/${p.data.urlSlug}/`)}>{p.data.title}</a></li>)}</ul>
       </>
     )}
   </div>

@@ -15,6 +15,11 @@ export const SITE = {
 
 export const VIDEOS = [
   {
+    id: 'oKAZe0CP7D0',
+    kind: 'trailer',
+    title: { en: 'Welcome to Seeker Lab', tr: 'Seeker Lab’e hoş geldiniz' },
+  },
+  {
     id: 'Jo0RasbRtlc',
     kind: 'long',
     title: { en: 'How a Gimbal Keeps a Camera Perfectly Still', tr: 'Bir gimbal kamerayı nasıl sabit tutar' },

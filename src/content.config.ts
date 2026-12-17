@@ -14,6 +14,8 @@ const posts = defineCollection({
     urlSlug: z.string(),
     date: z.coerce.date(),
     updated: z.coerce.date().optional(),
+    // Place in the gimbal series (1, 2, 3...). Breaks ties when two articles share a date.
+    part: z.number().optional(),
     tags: z.array(z.string()).default([]),
     // YouTube video ID shown at the end of the post.
     video: z.string().optional(),

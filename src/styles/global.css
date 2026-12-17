@@ -50,7 +50,7 @@ th,td{border-bottom:1px solid var(--rule);padding:6px 8px;text-align:left}
 .wide{max-width:60rem}
 .meta{font:14px/1.5 var(--sans);color:var(--ink2)}
 .small{font-size:15px}
-.katex{font-size:1.05em}
+.katex{font-size:1.05em;white-space:nowrap}
 .katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
 figure{margin:1.8rem 0}
 figcaption{font:14px/1.5 var(--sans);color:var(--ink2);margin-top:.5rem}
