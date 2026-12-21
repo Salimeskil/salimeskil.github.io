@@ -1,0 +1,218 @@
+---
+title: "Gimbal lock: why three axes can act like two"
+description: "What gimbal lock really is, why it shows up both in the math of Euler angles and in a real pan/tilt camera, and the ways people get around it, with a short script you can run."
+lang: en
+translationKey: gimbal-lock
+urlSlug: gimbal-lock
+date: 2026-12-21
+part: 6
+tags: ["gimbal", "rotations", "basics"]
+---
+import PanRatePass from '../../../components/diagrams/PanRatePass.astro';
+import VideoEmbed from '../../../components/VideoEmbed.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+The latest Seeker Lab Short shows gimbal lock in 30 seconds: three rings, the middle one tilted to 90°, and suddenly the outer two turn the same way. This article is the longer version. It covers where the lost direction goes, why the problem looks different in software and in hardware, and what people do about it.
+
+<VideoEmbed id="5DXTsjKMA_c" title="Gimbal Lock Explained in 30 Seconds | Seeker Files #11" lang="en" short />
+
+Everything here is textbook rotation math. The numbers come from the short script at the end.
+
+## Three rings, three angles
+
+A classic three-axis gimbal is three rings nested inside each other. The outer ring turns about a vertical axis (yaw), the middle one about a horizontal axis (pitch), and the inner one about the axis it carries (roll). Each ring turns everything inside it. Any orientation can be reached by turning yaw, then pitch, then roll. Written as rotation matrices:
+
+$$
+R = R_z(\psi)\,R_y(\theta)\,R_x(\phi).
+$$
+
+These three numbers, $\psi$, $\theta$ and $\phi$, are the **Euler angles**. They are easy to read and easy to explain, which is why almost every camera gimbal, flight display and 3D app shows them.
+
+## What happens at 90°
+
+Turn the middle ring to $\theta = 90°$. Now the inner ring's axis has been swung round until it lies along the outer ring's axis. Turning yaw and turning roll spin the inside about the same line. Work out the matrix with $\theta = 90°$ and the two angles only ever appear together, as $\psi - \phi$:
+
+$$
+R_z(\psi)\,R_y(90^\circ)\,R_x(\phi) =
+\begin{bmatrix}
+0 & \sin(\phi - \psi) & \cos(\phi - \psi) \\
+0 & \cos(\phi - \psi) & -\sin(\phi - \psi) \\
+-1 & 0 & 0
+\end{bmatrix}.
+$$
+
+So yaw 30°, roll 10° and yaw 50°, roll 30° are the same orientation. The script checks it: the two matrices differ by about $10^{-16}$, which is rounding error. Three angles still describe the orientation, but they now only give you two independent directions to move in. The third one, a turn about the axis that the middle ring would need to swing, is gone. That is gimbal lock.
+
+Nothing is broken and nothing is stuck. The rings can still turn. They just can no longer turn the inside in every direction.
+
+## It starts before 90°
+
+The trouble does not switch on at exactly 90°. It grows as you approach it. The cleanest way to see this is to ask what the gimbal angles must do to follow a smooth motion. If the inside turns at body rates $p$, $q$ and $r$, the Euler angles must change at
+
+$$
+\dot\phi = p + (q\sin\phi + r\cos\phi)\tan\theta, \qquad
+\dot\theta = q\cos\phi - r\sin\phi, \qquad
+\dot\psi = \frac{q\sin\phi + r\cos\phi}{\cos\theta}.
+$$
+
+The $\tan\theta$ and $1/\cos\theta$ terms blow up as $\theta$ approaches 90°. Take a calm, steady 10°/s turn about the inner body's own vertical axis:
+
+| Pitch | Yaw rate needed | Roll rate needed |
+|---|---|---|
+| 0° | 10°/s | 0°/s |
+| 45° | 14°/s | 10°/s |
+| 80° | 58°/s | 57°/s |
+| 89° | 573°/s | 573°/s |
+| 89.9° | 5,730°/s | 5,730°/s |
+
+At 80° the yaw and roll rings already have to spin almost six times faster than the motion they produce, and most of what they do cancels out. At 89° no real motor keeps up.
+
+## Software has it, and can get rid of it
+
+If you store an orientation as three Euler angles in software, for example in an attitude estimator or a 3D app, you inherit all of this. Near 90° of pitch the angles jump around, small errors become huge angle changes, and the rate equations above divide by nearly zero.
+
+This kind of gimbal lock is only a problem with the **description**, not with the motion. The cure is to store the orientation in a form with no such point: a rotation matrix or, most often, a **quaternion**. A quaternion is four numbers that describe a single rotation about one axis. It changes smoothly through every orientation, including straight up. Attitude estimators, game engines and flight software keep the orientation as a quaternion and convert it to Euler angles only to show it to a person.
+
+The [sensor fusion article](/articles/gyros-drift-and-sensor-fusion/) worked on a single axis, so it never met this. A full three-axis estimator would.
+
+## Hardware has it, and cannot
+
+A real gimbal is different, because its rings are real. You cannot fix a mechanical singularity with better math.
+
+Take the two-axis pan/tilt gimbal from the earlier articles. Its outer axis (pan) is vertical, and the tilt axis tips the camera up and down. Tilt the camera to look straight up and its line of sight now lies along the pan axis. Turning pan only spins the picture about its own center. It no longer moves where the camera points. The same happens to a camera that looks straight down from a drone, to a telescope on an altitude-azimuth mount near the zenith, and to a dish antenna that tracks satellites passing overhead.
+
+The usual symptom is not a frozen gimbal but an impossible pan rate. Something crosses the sky at a steady 5°/s. If its highest point is at elevation $E$, the pan axis must turn at
+
+$$
+\dot\psi_{\max} = \frac{5^\circ/\text{s}}{\cos E}
+$$
+
+as it goes over. Figure 1 shows the pan rate the camera would need for three passes, against the 120°/s rate limit from the PID article.
+
+<PanRatePass num={1} lang="en" />
+
+| Highest point | Peak pan rate | Worst pointing error | Time more than 1° off |
+|---|---|---|---|
+| 60° | 10°/s | 0.00° | 0 s |
+| 80° | 29°/s | 0.00° | 0 s |
+| 85° | 57°/s | 0.00° | 0 s |
+| 89° | 287°/s | 1.4° | 0.45 s |
+| 89.9° | 2,862°/s | 4.1° | 1.1 s |
+
+The table assumes the tilt axis keeps up perfectly and only the pan axis is limited. Even so, a pass within a degree of straight overhead makes the camera lose the object for about half a second, because pan has to swing through almost 180° in a moment. Astronomers call the small patch around the zenith where an alt-az mount cannot keep up the **keyhole**.
+
+## How real gimbals get around it
+
+There is no single fix, because the singularity is part of the mechanics. There are four common ways to live with it.
+
+- **Keep it out of the working range.** Mount the gimbal so that the direction you care about least is the one that lines up the axes. A camera that mostly looks forward and down should not have its singularity at the horizon. For a gimbal that looks down a lot, place the outer axis so that straight down is not where two axes align.
+- **Let tilt go past 90°.** If the tilt axis can turn beyond vertical, an object passing straight overhead can be followed by tilting through and over, with no pan motion at all. The controller has to decide before the pass which way to go.
+- **Add another axis.** One more ring than the minimum, kept turned so that the axes never all line up, gives back the lost direction of motion. Inertial platforms that must work in any orientation use four gimbals for this reason. The Apollo platforms had only three, so the crews flew to keep the middle one well away from 90°. During Apollo 11, Michael Collins joked to mission control that they should send him a fourth gimbal for Christmas.
+- **Plan the motion.** When a pass will go near the singularity, start the pan swing early and spread it out, accept a short gap, or let the picture rotate instead of chasing it. All of these are choices made by the pointing logic, not the rate loop.
+
+## The code
+
+The script below checks the 90° matrix, prints the Euler-rate table and simulates the overhead passes. It only needs NumPy.
+
+```python
+import numpy as np
+
+deg, rad = np.degrees, np.radians
+
+def Rx(a): c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+def Ry(a): c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+def Rz(a): c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+def R(yaw, pitch, roll): return Rz(yaw) @ Ry(pitch) @ Rx(roll)   # yaw, then pitch, then roll
+
+# 1) At 90 degrees of pitch, only yaw - roll matters.
+A = R(rad(30), rad(90), rad(10))
+B = R(rad(50), rad(90), rad(30))   # yaw and roll both 20 degrees more
+C = R(rad(30), rad(89), rad(10))
+D = R(rad(50), rad(89), rad(30))
+print("Pitch 90 deg: (yaw 30, roll 10) and (yaw 50, roll 30) differ by "
+      f"{np.abs(A - B).max():.1e} (same orientation)")
+print(f"Pitch 89 deg: the same change moves the orientation by {deg(np.arccos((np.trace(C.T @ D) - 1)/2)):.2f} deg")
+
+# 2) Body rates to Euler-angle rates. The tan and 1/cos terms blow up at 90 degrees of pitch.
+def euler_rates(roll, pitch, p, q, r):
+    sr, cr, tp, cp = np.sin(roll), np.cos(roll), np.tan(pitch), np.cos(pitch)
+    roll_dot = p + (q*sr + r*cr)*tp
+    pitch_dot = q*cr - r*sr
+    yaw_dot = (q*sr + r*cr)/cp
+    return roll_dot, pitch_dot, yaw_dot
+print("A steady 10 deg/s turn about the body z axis (roll 0):")
+for pitch in [0, 45, 80, 89, 89.9]:
+    rd, pd, yd = euler_rates(0.0, rad(pitch), 0.0, 0.0, rad(10))
+    print(f"  pitch {pitch:5.1f} deg: yaw rate {deg(yd):8.1f} deg/s, roll rate {deg(rd):8.1f} deg/s")
+
+# 3) A pan/tilt camera following something that passes nearly overhead.
+#    The object moves in a straight line at constant speed; at its closest point it is
+#    seen at elevation E_max and crosses the sky at 5 deg/s.
+W = rad(5.0)               # angular speed across the sky at the closest point
+PAN_LIMIT = rad(120.0)     # the pan axis may not turn faster than this (as in the PID article)
+FS = 1000
+t = np.arange(-20, 20, 1/FS)
+results = {}
+for emax in [60.0, 80.0, 85.0, 89.0, 89.9]:
+    # geometry: the object moves along x at height h, offset y0 to the side
+    h = 1.0
+    y0 = h/np.tan(rad(emax))
+    dist = np.hypot(h, y0)
+    v = W*dist
+    x = v*t
+    az = np.unwrap(np.arctan2(x, y0))
+    el = np.arctan2(h, np.hypot(x, y0))
+    pan_rate = np.gradient(az, 1/FS)
+    # a pan axis that follows the azimuth but cannot exceed its rate limit
+    pan = np.empty_like(az); pan[0] = az[0]
+    for k in range(1, len(t)):
+        step = np.clip(az[k] - pan[k-1], -PAN_LIMIT/FS, PAN_LIMIT/FS)
+        pan[k] = pan[k-1] + step
+    # pointing error on the sky: angle between where the camera looks and where the object is
+    los = np.stack([np.cos(el)*np.sin(az), np.cos(el)*np.cos(az), np.sin(el)])
+    cam = np.stack([np.cos(el)*np.sin(pan), np.cos(el)*np.cos(pan), np.sin(el)])  # tilt follows perfectly
+    err = deg(np.arccos(np.clip((los*cam).sum(0), -1, 1)))
+    lost = (err > 1.0).sum()/FS
+    results[emax] = deg(pan_rate)
+    print(f"Pass at {emax:4.1f} deg max elevation: peak pan rate {deg(abs(pan_rate).max()):7.1f} deg/s,"
+          f" pan turns {deg(az[-1] - az[0]):5.1f} deg in total, worst pointing error {err.max():5.2f} deg,"
+          f" more than 1 deg off for {lost:4.2f} s")
+np.savez("passes.npz", t=t[::10], **{f"e{k}": v[::10] for k, v in results.items()})
+```
+
+It prints:
+
+```text
+Pitch 90 deg: (yaw 30, roll 10) and (yaw 50, roll 30) differ by 1.7e-16 (same orientation)
+Pitch 89 deg: the same change moves the orientation by 0.35 deg
+A steady 10 deg/s turn about the body z axis (roll 0):
+  pitch   0.0 deg: yaw rate     10.0 deg/s, roll rate      0.0 deg/s
+  pitch  45.0 deg: yaw rate     14.1 deg/s, roll rate     10.0 deg/s
+  pitch  80.0 deg: yaw rate     57.6 deg/s, roll rate     56.7 deg/s
+  pitch  89.0 deg: yaw rate    573.0 deg/s, roll rate    572.9 deg/s
+  pitch  89.9 deg: yaw rate   5729.6 deg/s, roll rate   5729.6 deg/s
+Pass at 60.0 deg max elevation: peak pan rate    10.0 deg/s, pan turns 148.0 deg in total, worst pointing error  0.00 deg, more than 1 deg off for 0.00 s
+Pass at 80.0 deg max elevation: peak pan rate    28.8 deg/s, pan turns 168.6 deg in total, worst pointing error  0.00 deg, more than 1 deg off for 0.00 s
+Pass at 85.0 deg max elevation: peak pan rate    57.4 deg/s, pan turns 174.3 deg in total, worst pointing error  0.00 deg, more than 1 deg off for 0.00 s
+Pass at 89.0 deg max elevation: peak pan rate   286.5 deg/s, pan turns 178.9 deg in total, worst pointing error  1.42 deg, more than 1 deg off for 0.45 s
+Pass at 89.9 deg max elevation: peak pan rate  2862.4 deg/s, pan turns 179.9 deg in total, worst pointing error  4.06 deg, more than 1 deg off for 1.11 s
+```
+
+## Seeing it in Simulink
+
+You can watch the pan rate explode with standard blocks only, no MATLAB Function block. I have not run this model; the Python script above is the one whose output is shown.
+
+- **The path:** a Clock block feeding a Gain block for $x = v\,t$, and Constant blocks for the side offset $y_0$ and the height $h$.
+- **Azimuth:** a Trigonometric Function block set to atan2, with $x$ and $y_0$ as inputs.
+- **Pan rate:** a Derivative block on the azimuth, then an Abs block and a Scope.
+- **The limit:** feed the azimuth into a Rate Limiter block set to ±120°/s (in rad/s), subtract its output from the azimuth with a Sum block, and watch the pointing error grow near the top of the pass.
+
+Change $y_0$ to move the highest point toward 90° and the peak climbs as $1/\cos E$.
+
+<KeyTakeaways lang="en">
+- Gimbal lock happens when two of a gimbal's axes line up, usually when the middle one reaches 90°. The rings can still move, but one direction of motion is lost.
+- The trouble starts well before 90°: following a steady motion needs gimbal rates that grow like 1/cos θ.
+- In software, gimbal lock is a problem with Euler angles as a description. Storing the orientation as a quaternion or a rotation matrix removes it.
+- In hardware, it is a real mechanical singularity. On a pan/tilt camera it shows up as an impossible pan rate when something passes nearly overhead.
+- Real gimbals live with it by keeping it out of the working range, tilting past 90°, adding a third axis, or planning the motion around it.
+</KeyTakeaways>
