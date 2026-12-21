@@ -1,0 +1,61 @@
+---
+// The complementary filter in feedback form, with a bias estimator.
+// Drawn in the text colour so it works on light and dark pages.
+import { t, type Lang } from '../../i18n';
+interface Props { lang?: Lang; num?: number }
+const { lang = 'en', num = 1 } = Astro.props;
+const L = lang === 'tr'
+  ? { acc: 'ivmeölçer', gyro: 'jiroskop', bias: 'sapma düzeltmesi', cap: 'Sapma kestirimli tamamlayıcı filtre. Kestirim jiroskopun hızını integre ederek ilerliyor. İvmeölçerin gösterdiği eğimle aradaki fark, kestirimi 1/τ hızıyla yavaşça ivmeölçere doğru çekiyor. Aynı farkın integrali de jiroskopun sapmasını kestirip çıkarıyor.' }
+  : { acc: 'accelerometer', gyro: 'gyro', bias: 'bias correction', cap: 'The complementary filter with a bias estimate. The estimate moves by integrating the gyro rate. The difference from the accelerometer’s tilt pulls it slowly toward the accelerometer, at a rate of 1/τ. The integral of the same difference estimates the gyro bias and removes it.' };
+const id = `ah${Math.random().toString(36).slice(2, 7)}`;
+---
+<figure class="dg">
+  <svg viewBox="0 0 640 212" role="img" aria-label={L.cap}>
+    <defs>
+      <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <line x1="14" y1="70" x2="92" y2="70" marker-end={`url(#${id})`}/>
+      <rect x="92" y="48" width="96" height="44"/>
+      <line x1="188" y1="70" x2="236" y2="70" marker-end={`url(#${id})`}/>
+      <circle cx="252" cy="70" r="16"/>
+      <line x1="268" y1="70" x2="316" y2="70" marker-end={`url(#${id})`}/>
+      <rect x="316" y="48" width="64" height="44"/>
+      <line x1="380" y1="70" x2="436" y2="70" marker-end={`url(#${id})`}/>
+      <line x1="452" y1="16" x2="452" y2="54" marker-end={`url(#${id})`}/>
+      <circle cx="452" cy="70" r="16"/>
+      <line x1="468" y1="70" x2="500" y2="70" marker-end={`url(#${id})`}/>
+      <rect x="500" y="48" width="56" height="44"/>
+      <line x1="556" y1="70" x2="626" y2="70" marker-end={`url(#${id})`}/>
+      <polyline points="292,70 292,140 316,140" marker-end={`url(#${id})`}/>
+      <rect x="316" y="118" width="64" height="44"/>
+      <polyline points="380,140 452,140 452,86" marker-end={`url(#${id})`}/>
+      <polyline points="590,70 590,200 252,200 252,86" marker-end={`url(#${id})`}/>
+    </g>
+    <circle cx="292" cy="70" r="3" fill="currentColor"/>
+    <circle cx="590" cy="70" r="3" fill="currentColor"/>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="13">
+      <text x="140" y="75" text-anchor="middle">atan2</text>
+      <text x="14" y="60">{L.acc}</text>
+      <text x="462" y="22">{L.gyro} ω</text>
+      <text x="348" y="182" text-anchor="middle">{L.bias}</text>
+      <text x="226" y="62">+</text>
+      <text x="258" y="104">−</text>
+      <text x="426" y="62">+</text>
+      <text x="458" y="48">+</text>
+      <text x="458" y="104">+</text>
+    </g>
+    <g fill="currentColor" font-family="Source Serif 4,Georgia,serif" font-style="italic" font-size="18">
+      <text x="348" y="76" text-anchor="middle">1/τ</text>
+      <text x="348" y="146" text-anchor="middle">k<tspan font-size="12" dy="4">b</tspan><tspan dy="-4">/s</tspan></text>
+      <text x="528" y="78" text-anchor="middle">1/s</text>
+      <text x="196" y="60">θ<tspan font-size="12" dy="4">acc</tspan></text>
+      <text x="274" y="60">e</text>
+      <text x="600" y="60">θ̂</text>
+    </g>
+  </svg>
+  <figcaption><b>{t(lang).figure} {num}.</b> {L.cap}</figcaption>
+</figure>
+<style>
+.dg svg{width:100%;height:auto;display:block;color:var(--ink)}
+</style>

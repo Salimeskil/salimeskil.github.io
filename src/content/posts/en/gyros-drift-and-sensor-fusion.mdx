@@ -1,0 +1,263 @@
+---
+title: "Gyros, drift and sensor fusion"
+description: "Where a gimbal's angle estimate comes from: why integrating a gyro drifts, why an accelerometer alone is fooled by acceleration, and how a complementary filter with a bias estimate combines the two, with a simulation you can run."
+lang: en
+translationKey: gyros-drift-and-sensor-fusion
+urlSlug: gyros-drift-and-sensor-fusion
+date: 2026-12-21
+part: 4
+tags: ["gimbal", "sensors", "sensor fusion"]
+---
+import ComplementaryFilter from '../../../components/diagrams/ComplementaryFilter.astro';
+import TiltErrors from '../../../components/diagrams/TiltErrors.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+In the [last article](/articles/pid-rate-loop-inside-position-loop/) the angle loop needed the camera's angle, and I simply handed it the true one. A real gimbal has no such thing. It has a gyro that measures rate, an accelerometer that feels gravity, and encoders on the motors, and none of them gives the camera's angle in space on its own. This article is about getting a good angle out of them.
+
+The gimbal is the same made-up one as before, and so are the sensors. Every number comes from a one-minute simulation whose code is at the end.
+
+## What each sensor really measures
+
+- **The gyro** measures the camera's turning rate in space. It is fast and smooth, and it is what the rate loop runs on. But it has a **bias**: even when the camera is perfectly still, it reads a small rate. Ours wakes up with 0.2°/s, and the bias wanders slowly as the temperature changes.
+- **The accelerometer** measures the force that holds it up, which on a still vehicle is gravity. From the two components along the camera's axes you get the tilt, $\theta_{\text{acc}} = \operatorname{atan2}(a_x, a_z)$. It never drifts, because gravity always points down. But it is noisy, and it cannot tell gravity from the vehicle's own acceleration.
+- **The encoders** measure the angle of each motor, very precisely. That is the camera's angle relative to the gimbal's base, not relative to the world. If the base tilts, the encoder does not notice.
+
+So no single sensor will do. The gyro is good over short times and bad over long ones. The accelerometer is the other way round. Sensor fusion is the art of taking each one where it is good.
+
+## Integrating the gyro
+
+The obvious way to get an angle from a rate is to integrate it:
+
+$$
+\hat\theta(t) = \int_0^t \omega_{\text{gyro}}\,dt.
+$$
+
+Any bias $b$ integrates too, into an error that grows in a straight line, $b\,t$. A 0.2°/s bias is small next to the rates a gimbal sees, but over a minute it adds up to 12°, and over an hour to two full turns. In the simulation the camera's estimate is 12.5° off after 60 seconds.
+
+| Bias left in the gyro | Error after a minute | Error after an hour |
+|---|---|---|
+| 0.2°/s | 12° | 720° |
+| 0.02°/s | 1.2° | 72° |
+| 0.002°/s | 0.12° | 7° |
+
+The noise integrates too, but it grows only with the square root of time, so for a gyro like ours the bias is the bigger problem by far.
+
+A cheap first step is to measure the bias at start-up, while the camera is held still, and subtract it. Our two-second average gets it to 0.201°/s against a true 0.200°/s. That is a big improvement, but the bias wanders after you measure it, and in the simulation the estimate is still 0.46° off after a minute. On a long flight or a long day of filming, that keeps growing.
+
+## Asking gravity
+
+The accelerometer gives the tilt directly, so it cannot drift. Two things go wrong with it, though.
+
+It is noisy. Our 3 mg of noise per sample is 0.17° of tilt jitter, which the angle loop would happily turn into camera shake.
+
+Worse, it measures acceleration, not gravity. When the vehicle speeds up at 2 m/s², the accelerometer feels gravity plus that, and the "down" it reports leans back by
+
+$$
+\arctan\frac{2}{9.81} \approx 11.5^\circ.
+$$
+
+That is exactly what happens in the simulation between 30 and 35 seconds: the accelerometer's tilt is off by up to 12°. Braking, turning and bumps do the same.
+
+## The complementary filter
+
+The idea is to follow the gyro for fast changes and let the accelerometer correct the slow ones. Written as a filter in the Laplace domain:
+
+$$
+\hat\theta = \frac{\tau s}{\tau s + 1}\,\frac{\omega_{\text{gyro}}}{s} + \frac{1}{\tau s + 1}\,\theta_{\text{acc}}.
+$$
+
+The gyro's angle goes through a high-pass filter and the accelerometer's tilt through a low-pass, both with the same time constant $\tau$. The two filters add up to exactly 1, which is why it is called complementary: a true angle passes through unchanged, and each sensor's error is only let through in the frequency range where that sensor is good.
+
+In code it is easier to write it the way Figure 1 draws it. The estimate moves with the gyro, and the difference from the accelerometer nudges it:
+
+$$
+\dot{\hat\theta} = \omega_{\text{gyro}} + \frac{1}{\tau}\big(\theta_{\text{acc}} - \hat\theta\big).
+$$
+
+<ComplementaryFilter num={1} lang="en" />
+
+Choosing $\tau$ is a trade. A short $\tau$ trusts the accelerometer more, so a gyro bias $b$ leaves only a small steady error, $b\,\tau$. A long $\tau$ smooths the accelerometer's noise and its acceleration errors better, but leaves a bigger bias error.
+
+| Estimate | Error while still | Worst while speeding up | Error after 60 s |
+|---|---|---|---|
+| Gyro alone | drifting | 8.2° (drift, not the acceleration) | 12.5° |
+| Gyro, bias measured at start-up | 0.11° | 0.18° | 0.46° |
+| Accelerometer alone | 0.00° ± 0.17° | 12.3° | 0.13° |
+| Complementary, $\tau$ = 0.5 s | 0.10° | 11.6° | 0.11° |
+| Complementary, $\tau$ = 2 s | 0.41° | 11.0° | 0.44° |
+| Complementary, $\tau$ = 10 s | 1.84° | 6.5° | 2.52° |
+
+Two things stand out. The steady errors are just $b\,\tau$: 0.1°, 0.4° and 2° for our 0.2°/s bias. And no choice of $\tau$ handles the five seconds of acceleration. A 10 s filter halves the error, but at the cost of a 2° offset the rest of the time.
+
+## Removing the bias, and knowing when not to listen
+
+Two small additions fix both problems.
+
+**Estimate the bias.** If the accelerometer keeps pulling the estimate the same way, the gyro is probably biased. Integrating the difference gives an estimate of the bias, $\hat b$, which is subtracted from the gyro:
+
+$$
+\dot{\hat b} = -k_b\,\big(\theta_{\text{acc}} - \hat\theta\big), \qquad
+\dot{\hat\theta} = \omega_{\text{gyro}} - \hat b + \frac{1}{\tau}\big(\theta_{\text{acc}} - \hat\theta\big).
+$$
+
+This is the lower path in Figure 1. It is the same structure as a PI controller, with the accelerometer as the reference. With $k_b = 0.05$ the steady offset drops from 0.41° to 0.04°.
+
+**Stop listening when the accelerometer is lying.** When the vehicle accelerates, the magnitude of the measured acceleration is no longer exactly $g$. Ours is 10.01 m/s² instead of 9.81 m/s² while speeding up. So the filter averages $|a|$ over 0.2 s, and when it differs from $g$ by more than 0.05 m/s², it skips the correction and runs on the gyro alone. Without this gate, the bias estimator is fooled too: at the end of the minute it still believes the bias is 0.256°/s, while the true value is 0.221°/s.
+
+| Estimate | Error while still | Worst while speeding up | Error after 60 s |
+|---|---|---|---|
+| $\tau$ = 2 s, bias estimated | 0.04° | 12.1° | −0.10° |
+| $\tau$ = 2 s, bias estimated, gated | 0.04° | 0.56° | 0.00° |
+
+Figure 2 shows the whole minute.
+
+<TiltErrors num={2} lang="en" />
+
+The gate is a blunt tool. A steady turn tilts the apparent gravity without changing its size much, and a long, gentle acceleration can stay under the threshold. When the vehicle can tell the gimbal how it is accelerating, for example from its own speed and heading, it is better to subtract that acceleration than to ignore the accelerometer.
+
+## Where the encoders come in
+
+The encoders do not appear in the filter above, but a gimbal still needs them. They tell the controller where the camera is relative to its own mechanics, which is what end stops, cable limits and a "point straight ahead" button need. And if the vehicle has its own attitude sensor, the camera's angle in space is simply the vehicle's attitude plus the encoder angles, rotated into the same frame. That gives a second, independent estimate to check the first against.
+
+The pan axis is harder. Gravity says nothing about which way the camera faces around the vertical, so the accelerometer cannot correct pan drift. The usual options are a magnetometer (which the motors' magnets disturb), the vehicle's own heading combined with the pan encoder, or simply letting pan drift slowly and having the operator correct it.
+
+## The Kalman filter, in one paragraph
+
+You will often see a Kalman filter used here instead. For one axis with a gyro and an accelerometer, a Kalman filter that tracks the angle and the bias settles into exactly the structure of Figure 1. The difference is that it picks $\tau$ and $k_b$ from the sensors' noise levels instead of by hand, and it can change them when it knows a sensor is less trustworthy. For three axes at once, with the coupling between them, a Kalman filter or one of its relatives is the standard tool. The complementary filter is still the best way to understand what they do.
+
+## The code
+
+The script below makes up the sensors, runs one minute on a vehicle, and tries every estimate in this article. It only needs NumPy.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(4)
+
+# ---- The made-up sensors on the camera (tilt axis). ----
+FS = 2000                        # Hz, controller and filter rate
+TS = 1/FS
+G = 9.81
+GYRO_NOISE = np.radians(0.05)    # rad/s rms per sample (as in the last article)
+GYRO_BIAS = np.radians(0.2)      # rad/s, the bias this gyro happens to wake up with
+BIAS_WALK = np.radians(0.002)    # rad/s per sqrt(s), slow wander of the bias
+ACC_NOISE = 0.003*G              # m/s^2 rms per sample (3 mg)
+
+# ---- One minute on a moving vehicle. ----
+T = 60.0
+t = np.arange(0, T, TS)
+n = len(t)
+# The true tilt of the camera in space: held still by the loops, except for a
+# 20 degree tilt between 12 and 14 s, and back between 44 and 46 s.
+def smooth_step(t, t0, t1):
+    x = np.clip((t - t0)/(t1 - t0), 0, 1)
+    return x*x*(3 - 2*x)
+theta = np.radians(20)*(smooth_step(t, 12, 14) - smooth_step(t, 44, 46))
+omega = np.gradient(theta, TS)
+# The vehicle speeds up at 2 m/s^2 between 30 and 35 s (forward is along the camera's x).
+a_fwd = 2.0*((t >= 30) & (t < 35))
+
+# What the sensors report.
+bias = GYRO_BIAS + np.cumsum(BIAS_WALK*np.sqrt(TS)*rng.standard_normal(n))
+gyro = omega + bias + GYRO_NOISE*rng.standard_normal(n)
+# Accelerometer in the camera frame: gravity plus the vehicle's acceleration.
+ax = G*np.sin(theta) + a_fwd*np.cos(theta) + ACC_NOISE*rng.standard_normal(n)
+az = G*np.cos(theta) - a_fwd*np.sin(theta) + ACC_NOISE*rng.standard_normal(n)
+theta_acc = np.arctan2(ax, az)
+
+deg = np.degrees
+
+# 1) Integrate the gyro.
+est_gyro = np.cumsum(gyro)*TS
+# 2) Integrate the gyro after measuring its bias for the first 2 s (camera still).
+b0 = gyro[t < 2].mean()
+est_gyro_cal = np.cumsum(gyro - b0)*TS
+print(f"Bias measured at start-up: {deg(b0):.3f} deg/s (true {deg(GYRO_BIAS):.3f})")
+
+def complementary(tau, bias_ki=0.0, gate=None):
+    """theta_hat follows the gyro, and is pulled toward the accelerometer's tilt with time constant tau.
+    bias_ki > 0 also estimates the gyro bias. gate: skip the pull when |a| differs from g by more than this."""
+    th, b = theta_acc[0], 0.0
+    out, bout = np.empty(n), np.empty(n)
+    mag = np.hypot(ax, az)
+    mag_lp = G
+    for k in range(n):
+        mag_lp += (mag[k] - mag_lp)*TS/0.2          # 0.2 s average of |a|
+        e = theta_acc[k] - th
+        if gate is not None and abs(mag_lp - G) > gate:
+            e = 0.0                                   # do not trust the accelerometer now
+        b -= bias_ki*e*TS
+        th += (gyro[k] - b + e/tau)*TS
+        out[k], bout[k] = th, b
+    return out, bout
+
+def report(label, est):
+    err = deg(est - theta)
+    calm = (t > 20) & (t < 28)                      # camera still, vehicle at steady speed
+    m = int(0.5*FS)
+    wobble = err - np.convolve(err, np.ones(m)/m, mode="same")
+    acc = (t >= 30) & (t < 40)
+    print(f"  {label:34s} jitter {wobble[calm].std():5.3f} deg rms | offset {err[calm].mean():+5.2f} deg"
+          f" | worst while speeding up {abs(err[acc]).max():5.2f} deg | at 60 s {err[-1]:+6.2f} deg")
+    return err
+
+print("Tilt estimate error:")
+errs = {}
+errs["gyro"] = report("gyro only", est_gyro)
+errs["gyro_cal"] = report("gyro, bias measured at start-up", est_gyro_cal)
+errs["acc"] = report("accelerometer only", theta_acc)
+for tau in [0.5, 2.0, 10.0]:
+    est, _ = complementary(tau)
+    errs[f"cf{tau}"] = report(f"complementary, tau = {tau:g} s", est)
+est, bh = complementary(2.0, bias_ki=0.05)
+errs["cf_bias"] = report("tau = 2 s, bias estimated", est)
+print(f"    bias estimate after 60 s: {deg(bh[-1]):.3f} deg/s (true {deg(bias[-1]):.3f})")
+est, bh = complementary(2.0, bias_ki=0.05, gate=0.05)
+errs["cf_gate"] = report("tau = 2 s, bias estimated, gated", est)
+np.savez("fusion.npz", t=t[::20], **{k: v[::20] for k, v in errs.items()})
+
+# How fast does the bias error grow without any correction?
+for b in [0.2, 0.02, 0.002]:
+    print(f"  a {b} deg/s bias left in the gyro: {b*60:.2f} deg after a minute, {b*3600:.0f} deg after an hour")
+```
+
+It prints:
+
+```text
+Bias measured at start-up: 0.201 deg/s (true 0.200)
+Tilt estimate error:
+  gyro only                          jitter 0.000 deg rms | offset +4.94 deg | worst while speeding up  8.24 deg | at 60 s +12.54 deg
+  gyro, bias measured at start-up    jitter 0.000 deg rms | offset +0.11 deg | worst while speeding up  0.18 deg | at 60 s  +0.46 deg
+  accelerometer only                 jitter 0.171 deg rms | offset +0.00 deg | worst while speeding up 12.25 deg | at 60 s  +0.13 deg
+  complementary, tau = 0.5 s         jitter 0.001 deg rms | offset +0.10 deg | worst while speeding up 11.63 deg | at 60 s  +0.11 deg
+  complementary, tau = 2 s           jitter 0.000 deg rms | offset +0.41 deg | worst while speeding up 10.99 deg | at 60 s  +0.44 deg
+  complementary, tau = 10 s          jitter 0.000 deg rms | offset +1.84 deg | worst while speeding up  6.52 deg | at 60 s  +2.52 deg
+  tau = 2 s, bias estimated          jitter 0.000 deg rms | offset +0.04 deg | worst while speeding up 12.05 deg | at 60 s  -0.10 deg
+    bias estimate after 60 s: 0.256 deg/s (true 0.221)
+  tau = 2 s, bias estimated, gated   jitter 0.000 deg rms | offset +0.04 deg | worst while speeding up  0.56 deg | at 60 s  +0.00 deg
+  a 0.2 deg/s bias left in the gyro: 12.00 deg after a minute, 720 deg after an hour
+  a 0.02 deg/s bias left in the gyro: 1.20 deg after a minute, 72 deg after an hour
+  a 0.002 deg/s bias left in the gyro: 0.12 deg after a minute, 7 deg after an hour
+```
+
+## Building it in Simulink
+
+The filter is small enough to build from standard blocks, with no MATLAB Function block. I have not run this model; the Python script above is the one whose output is shown. Sample time 1/2000 s throughout.
+
+- **Accelerometer tilt:** a Trigonometric Function block set to atan2, with $a_x$ and $a_z$ as inputs.
+- **The error:** a Sum block for $\theta_{\text{acc}} - \hat\theta$.
+- **The gate:** a Math Function block set to hypot for $|a|$, a Discrete Transfer Fcn block for the 0.2 s average, a Bias block of $-g$, an Abs block and a Compare To Constant block at 0.05. Feed the result to a Switch block that passes either the error or 0.
+- **The bias estimate:** a Discrete-Time Integrator block with gain $-k_b$ on the gated error.
+- **The estimate:** a Gain block of $1/\tau$ on the gated error, a Sum block adding the gyro, the bias correction and that term, and a second Discrete-Time Integrator block whose output is $\hat\theta$, fed back to the first Sum.
+
+## What comes next
+
+The angle loop now has an angle it can trust, on the tilt axis at least. The next article takes the other thing the last one simply chose: why the controller runs at 2 kHz, and how the sample rate, the delay and the gimbal's structure limit how fast a rate loop can really be.
+
+<KeyTakeaways lang="en">
+- A gyro measures rate, not angle. Integrating it turns any bias into an error that grows linearly with time: 0.2°/s is 12° after a minute.
+- An accelerometer gives tilt from gravity and never drifts, but it is noisy and cannot tell gravity from the vehicle's own acceleration.
+- A complementary filter follows the gyro for fast motion and the accelerometer for slow motion. Its time constant τ trades the bias error, b·τ, against noise and acceleration errors.
+- Integrating the difference between the two sensors estimates the gyro bias, and ignoring the accelerometer while the vehicle accelerates keeps it from being fooled.
+- Encoders give the camera's angle relative to the base, not the world. Pan has no gravity reference, so it needs another source or slow manual correction.
+</KeyTakeaways>

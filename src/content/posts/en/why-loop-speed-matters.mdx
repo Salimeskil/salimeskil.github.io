@@ -1,0 +1,318 @@
+---
+title: "Why loop speed matters: sample rate, delay, resonance"
+description: "What really limits how fast a gimbal's rate loop can be: the delay in the gyro and the controller, aliasing, and the first structural mode, and what a faster loop buys on a moving base, with a simulation you can run."
+lang: en
+translationKey: why-loop-speed-matters
+urlSlug: why-loop-speed-matters
+date: 2026-12-21
+part: 5
+tags: ["gimbal", "control design", "digital control"]
+---
+import FastestLoop from '../../../components/diagrams/FastestLoop.astro';
+import AliasDemo from '../../../components/diagrams/AliasDemo.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+In the [PID article](/articles/pid-rate-loop-inside-position-loop/) I tuned the rate loop to cross over at 20 Hz and ran the controller at 2 kHz, and I did not say much about why. This article fills that in. Three things limit how fast a rate loop can be: delay, aliasing and the gimbal's own structure. Whichever is lowest sets the limit, so it pays to know which one you are up against before buying a faster processor.
+
+Everything here uses the same made-up tilt axis and the same tuning rule as before, $K_p = J\omega_c/K_t$ and $K_i = K_p\,\omega_c/5$. The script is at the end.
+
+## First, what speed buys
+
+The rate loop exists to keep the camera still while the base moves. The faster it is, the less of the base's motion gets through. Here is the camera on a base swaying ±2° at 3 Hz, simulated in time with friction, noise and the bracket mode, for four rate loops:
+
+| Rate loop crossover | Camera motion | Share of the base motion | At 240 pixels per degree |
+|---|---|---|---|
+| 5 Hz | ±0.406° | 20.3% | 97 px |
+| 10 Hz | ±0.183° | 9.2% | 44 px |
+| 20 Hz (the last article) | ±0.049° | 2.4% | 12 px |
+| 60 Hz (stiffer bracket, faster gyro, 8 kHz) | ±0.006° | 0.3% | 1.5 px |
+
+Going from 10 Hz to 20 Hz cuts the leftover motion by almost four, and going on to 60 Hz cuts it by eight more. That is why it is worth chasing speed. The rest of the article is about what stands in the way.
+
+## Delay costs phase
+
+Any delay $T_d$ in the loop, wherever it comes from, adds a phase lag that grows with frequency:
+
+$$
+\varphi = 360^\circ \times f \times T_d.
+$$
+
+| Delay | at 10 Hz | at 20 Hz | at 50 Hz |
+|---|---|---|---|
+| 0.25 ms | 0.9° | 1.8° | 4.5° |
+| 1 ms | 3.6° | 7.2° | 18° |
+| 2 ms | 7.2° | 14.4° | 36° |
+
+A rate loop has little phase to spare. An inertia already costs 90°, the PI's integral costs about 11° more, and we want 45° or more of margin. That leaves roughly 35° for everything else. With 1 ms of delay, the 35° is used up near 100 Hz. Add the controller's own half sample, and on our gimbal the limit comes out at 76 Hz.
+
+Where does the delay come from? In a digital rate loop there are usually four parts:
+
+- **The gyro's own filtering.** A MEMS gyro samples internally and filters its output before you read it. This is usually the biggest part, and the datasheet gives it as a bandwidth or a group delay. Ours is 1 ms.
+- **Getting the data out.** A digital bus takes some time to move the sample to the processor.
+- **Computing.** If the output goes out in the next sample rather than the same one, that is a full sample of delay.
+- **Holding the output.** The motor current is held constant between updates, which on average is half a sample: $T_s/2$.
+
+Only the last two depend on the controller's sample rate.
+
+## Faster sampling helps less than you think
+
+Figure 1 shows the fastest crossover that still keeps 45° of phase margin, on an imaginary, perfectly stiff gimbal, for different controller rates and two gyros.
+
+<FastestLoop num={1} lang="en" />
+
+With our 1 ms gyro, going from 2 kHz to 8 kHz moves the limit from 76 Hz to 90 Hz. Four times the computing for 17% more speed. The controller's $T_s/2$ was only a fifth of the total delay to begin with. With a gyro that adds only 0.25 ms, the same step goes from 190 Hz to 300 Hz, because now the sample rate is a large part of the delay.
+
+So the first question is not "how fast does my controller run?" but "how old is my gyro reading?". A common rule of thumb is a sample rate of 20 to 40 times the crossover. Our 2 kHz controller and 20 Hz loop are at 100 times, so on delay alone there is plenty of room. The room is used up by the next two limits.
+
+## Aliasing: motion that is not there
+
+A sampled signal cannot tell frequencies apart that differ by a multiple of the sample rate. Anything above half the sample rate, the Nyquist frequency, folds back down. A vibration at 1,960 Hz sampled at 2 kHz looks exactly like one at 40 Hz:
+
+$$
+f_{\text{alias}} = |f - k f_s| = |1960 - 2000| = 40\ \text{Hz}.
+$$
+
+<AliasDemo num={2} lang="en" />
+
+Where would a 1,960 Hz vibration come from? A fan, a pump, a propeller's blade-pass harmonics on a drone, or the gimbal's own bracket ringing at a high mode. The camera hardly moves at that frequency, but the gyro feels it. Once it is sampled, the controller sees a 40 Hz signal, right where the loop has gain, and dutifully drives the motor to cancel a motion that does not exist. The camera starts to move for real.
+
+In the simulation, a 3°/s vibration at 1,960 Hz on the gyro makes the still camera wobble by ±7.6 millidegrees, about ±2 pixels at our zoom. Without it, the wobble from the gyro's noise is ±0.4 millidegrees.
+
+The cure is to filter before sampling, so nothing above Nyquist reaches the samples. That is exactly what the filter inside a gyro is for, and why it adds delay. As an example, a gyro that samples at 8 kHz and averages four samples per 2 kHz output passes only 2.3% of the 1,960 Hz vibration, for an extra 0.19 ms of delay. With the vibration scaled down by that factor, the wobble drops to ±0.3 millidegrees, back to the noise floor. (That run leaves out the extra 0.19 ms, which would cost about 1.4° of phase at 20 Hz.)
+
+So the anti-alias filter is a trade too: a stronger filter rejects more vibration and adds more delay. If you know the vibration's frequency, mechanical isolation or a sample rate that keeps the alias away from the loop's band can be cheaper than a heavier filter.
+
+## The first resonance sets a ceiling
+
+In the PID article, the bracket the gyro sits on bends at 90 Hz, with very little damping. At its peak the mode multiplies the loop gain by about 12, and that alone made a 20 Hz loop unstable until a notch filter was added. The same tuning rule, with the gyro at 1 ms and the controller at 2 kHz, gives these limits for a 45° phase margin and a 6 dB gain margin:
+
+| Bracket mode | Fastest loop, no notch | Fastest loop, with notch |
+|---|---|---|
+| 90 Hz | 4.0 Hz | 30.0 Hz |
+| 150 Hz | 11.2 Hz | 41.1 Hz |
+| 300 Hz | 61.0 Hz | 53.8 Hz |
+
+Three lessons sit in this table.
+
+- **Without a notch, a lightly damped mode allows only a fraction of its own frequency.** At 90 Hz, the loop must stay below about 4 Hz, a twentieth of the mode.
+- **A notch buys a lot when the mode is close.** It is the only reason our 20 Hz loop works.
+- **A notch is not free.** At 300 Hz, the notch's phase lag near crossover costs more than the notch gives back, and the loop is faster without it. Once the mode is far away, delay is the limit again.
+
+The real fix for a low mode is mechanical: a stiffer, lighter bracket, or a gyro mounted closer to the camera. With the mode at 300 Hz, a 0.25 ms gyro and an 8 kHz controller, the same rule reaches a 105 Hz crossover with a notch. That is the last row of the first table, run more gently at 60 Hz, and it is what took the camera motion from 12 pixels to 1.5.
+
+## Putting it together
+
+When a rate loop will not go faster, check the three limits in this order:
+
+1. **Find the first structural mode.** Measure it, as in the modeling article. If it is less than about ten times your target crossover, plan a notch, and if possible move the mode up mechanically.
+2. **Add up the delay.** The gyro's filtering, the bus, the computation and half a sample. Turn it into phase at your target crossover with $360 \times f \times T_d$. If it is more than about 20°, a faster gyro or a shorter path helps more than a faster controller.
+3. **Look for vibration above Nyquist.** Fans, pumps, propellers and high bracket modes. If something sits close to a multiple of your sample rate, it will show up as a slow, real wobble.
+4. **Only then raise the sample rate,** and only as far as the delay table says it helps.
+
+## The code
+
+The script below computes every number in this article. It only needs NumPy. The time simulation runs the same cascade as the PID article, at 40 kHz so that both a 2 kHz and an 8 kHz controller fit, and it takes a few seconds per run.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(5)
+
+# ---- The made-up tilt axis from the earlier articles. ----
+KT, J, B, TC = 0.08, 0.004, 0.02, 0.003   # N*m/A, kg*m^2, N*m*s/rad, N*m
+J_ID, B_ID = 0.0039, 0.0191               # the identified model
+NOISE = np.radians(0.05)                  # rad/s rms gyro noise per sample
+I_MAX = 2.0                               # A
+
+def mode(s, fn, z=0.04):
+    wn = 2*np.pi*fn
+    return wn**2/(s**2 + 2*z*wn*s + wn**2)
+
+def notch(s, fn, zz=0.04, zp=0.5):
+    wn = 2*np.pi*fn
+    return (s**2 + 2*zz*wn*s + wn**2)/(s**2 + 2*zp*wn*s + wn**2)
+
+def loop_gain(f, fc, delay, fn=None, use_notch=False):
+    """Rate-loop gain with the PI rule from the last article (Kp = J*wc/Kt, Ki = Kp*wc/5)."""
+    s = 2j*np.pi*f
+    wc = 2*np.pi*fc
+    kp = J_ID*wc/KT; ki = kp*wc/5
+    L = (kp + ki/s)*KT*np.exp(-s*delay)/(J_ID*s + B_ID)
+    if fn:
+        L = L*mode(s, fn)
+        if use_notch:
+            L = L*notch(s, fn)
+    return L
+
+def margins(f, L):
+    mag, ph = abs(L), np.unwrap(np.angle(L))
+    i = np.where((mag[:-1] >= 1) & (mag[1:] < 1))[0][0]
+    pm = 180 + np.degrees(ph[i])
+    k = np.floor((np.degrees(ph) + 180)/360)
+    cross = np.where(np.diff(k) != 0)[0]
+    gm = min(-20*np.log10(mag[cross])) if len(cross) else np.inf
+    return f[i], pm, gm
+
+F = np.logspace(-1, np.log10(5000), 40000)
+
+def fastest(delay, fn=None, use_notch=False, pm_min=45.0, gm_min=6.0):
+    """Highest crossover target that still keeps both margins."""
+    best = None
+    for fc in np.arange(2.0, 300.0, 0.5):
+        fx, pm, gm = margins(F, loop_gain(F, fc, delay, fn, use_notch))
+        if pm >= pm_min and gm >= gm_min:
+            best = (fc, fx, pm, gm)
+        elif best is not None:
+            break
+    return best
+
+# 1) Phase that a delay costs.
+print("Phase lost to a delay:")
+for d in [0.25e-3, 1e-3, 2e-3]:
+    print(f"  {d*1e3:4.2f} ms: " + ", ".join(f"{360*f*d:4.1f} deg at {f} Hz" for f in [10, 20, 50]))
+
+# 2) A perfectly stiff gimbal: only the delay limits the loop.
+print("Stiff gimbal (no bracket mode), fastest rate loop with 45 deg phase margin:")
+for gyro_delay in [1e-3, 0.25e-3]:
+    for fs in [500, 1000, 2000, 4000, 8000]:
+        delay = gyro_delay + 0.5/fs
+        fc, fx, pm, gm = fastest(delay)
+        print(f"  gyro delay {gyro_delay*1e3:4.2f} ms, controller at {fs:4d} Hz (total {delay*1e3:4.2f} ms):"
+              f" crossover {fx:5.1f} Hz, {fs/fx:4.0f} samples per crossover cycle")
+
+# 3) The bracket mode sets its own ceiling.
+print("With the bracket mode (gyro delay 1 ms, controller at 2 kHz):")
+delay = 1e-3 + 0.5/2000
+for fn in [90, 150, 300]:
+    a = fastest(delay, fn, False)
+    b = fastest(delay, fn, True)
+    print(f"  mode at {fn:3d} Hz: no notch {a[1]:5.1f} Hz (gain margin {a[3]:4.1f} dB),"
+          f" with notch {b[1]:5.1f} Hz (gain margin {b[3]:4.1f} dB)")
+print("With a 300 Hz mode, a 0.25 ms gyro and an 8 kHz controller:")
+b = fastest(0.25e-3 + 0.5/8000, 300, True)
+print(f"  with notch: crossover {b[1]:5.1f} Hz, phase margin {b[2]:4.1f} deg, gain margin {b[3]:4.1f} dB")
+
+# 4) Aliasing: a 1,960 Hz vibration seen by a gyro sampled at 2 kHz.
+fs, fv = 2000, 1960
+alias = abs(fv - round(fv/fs)*fs)
+print(f"Aliasing: a {fv} Hz vibration sampled at {fs} Hz looks like {alias} Hz")
+tt = np.arange(0, 0.05, 1/fs)
+np.savez("alias.npz", t=tt, x=np.sin(2*np.pi*fv*tt))
+# A 4-sample average at 8 kHz, which is what an anti-alias filter in the gyro can look like.
+f8 = 8000
+H = abs(np.sum(np.exp(-2j*np.pi*fv*np.arange(4)/f8))/4)
+print(f"  averaging 4 samples at 8 kHz passes {H*100:.1f}% of it (delay {1.5/f8*1e3:.2f} ms)")
+
+# 5) What a faster loop buys: the camera on a swaying base, simulated in time.
+def simulate(T, fc, fs, gyro_delay, fn, base_rate, vib=0.0, fsim=40000):
+    """The cascade from the last article, rate loop and 3 Hz angle loop, with the notch at fn."""
+    wc = 2*np.pi*fc
+    kp, ki = J_ID*wc/KT, J_ID*wc/KT*wc/5
+    k_theta = 2*np.pi*min(3.0, fc/7)
+    ts = 1/fs
+    # discrete notch (pre-warped Tustin)
+    w = 2*np.pi*fn; c = w/np.tan(w/(2*fs))
+    nb = np.array([c*c + 2*0.04*w*c + w*w, 2*(w*w - c*c), c*c - 2*0.04*w*c + w*w])
+    na = np.array([c*c + 2*0.5*w*c + w*w, 2*(w*w - c*c), c*c - 2*0.5*w*c + w*w])
+    nb, na = nb/na[0], na/na[0]
+    n, m = int(T*fsim), fsim//fs
+    d = max(1, int(round(gyro_delay*fsim)))
+    hist = np.zeros(d + 1)
+    om = th = x1 = x2 = integ = u = 0.0
+    xn, yn = [0.0, 0.0], [0.0, 0.0]
+    wn = 2*np.pi*fn
+    log = []
+    for k in range(n):
+        tk = k/fsim
+        if k % m == 0:
+            gyro = hist[0] + NOISE*rng.standard_normal() + vib*np.sin(2*np.pi*1960*tk)
+            e = k_theta*(0.0 - th) - gyro
+            v = kp*e + integ
+            out = nb[0]*v + nb[1]*xn[0] + nb[2]*xn[1] - na[1]*yn[0] - na[2]*yn[1]
+            xn, yn = [v, xn[0]], [out, yn[0]]
+            u = np.clip(out, -I_MAX, I_MAX)
+            if not (abs(out) >= I_MAX and np.sign(out) == np.sign(e)):
+                integ += ki*e*ts
+            log.append((tk, th))
+        slip = om - base_rate(tk)
+        torque = KT*u - B*slip - TC*np.tanh(slip/0.002)
+        om += torque/J/fsim
+        th += om/fsim
+        x2 += (wn*wn*(om - x1) - 2*0.04*wn*x2)/fsim
+        x1 += x2/fsim
+        hist = np.append(hist[1:], x1)
+    return np.array(log).T
+
+sway = lambda t: np.radians(2)*2*np.pi*3*np.cos(2*np.pi*3*t)
+print("Base sways +-2 deg at 3 Hz:")
+cases = [(5, 2000, 1e-3, 90), (10, 2000, 1e-3, 90), (20, 2000, 1e-3, 90), (60, 8000, 0.25e-3, 300)]
+for fc, fs, gd, fn in cases:
+    t, th = simulate(2.5, fc, fs, gd, fn, sway)
+    amp = np.degrees(abs(th[t > 1.0]).max())
+    print(f"  rate loop {fc:2d} Hz ({fs} Hz controller, {gd*1e3:.2f} ms gyro, {fn} Hz mode): camera moves +-{amp:.3f} deg"
+          f" ({amp/2*100:.1f}% of the base), {amp*240:.1f} px at 240 px/deg")
+
+print("A 3 deg/s vibration at 1960 Hz on the gyro, base still, 20 Hz loop at 2 kHz:")
+still = lambda t: 0.0
+for v in [0.0, np.radians(3.0), np.radians(3.0)*H]:
+    t, th = simulate(1.5, 20, 2000, 1e-3, 90, still, vib=v)
+    print(f"  vibration seen by the loop {np.degrees(v):4.2f} deg/s: camera wobbles +-{np.degrees(abs(th[t > 0.5]).max())*1000:.1f} millidegrees")
+```
+
+It prints:
+
+```text
+Phase lost to a delay:
+  0.25 ms:  0.9 deg at 10 Hz,  1.8 deg at 20 Hz,  4.5 deg at 50 Hz
+  1.00 ms:  3.6 deg at 10 Hz,  7.2 deg at 20 Hz, 18.0 deg at 50 Hz
+  2.00 ms:  7.2 deg at 10 Hz, 14.4 deg at 20 Hz, 36.0 deg at 50 Hz
+Stiff gimbal (no bracket mode), fastest rate loop with 45 deg phase margin:
+  gyro delay 1.00 ms, controller at  500 Hz (total 2.00 ms): crossover  47.9 Hz,   10 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 1000 Hz (total 1.50 ms): crossover  63.7 Hz,   16 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 2000 Hz (total 1.25 ms): crossover  76.4 Hz,   26 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 4000 Hz (total 1.13 ms): crossover  84.6 Hz,   47 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 8000 Hz (total 1.06 ms): crossover  89.7 Hz,   89 samples per crossover cycle
+  gyro delay 0.25 ms, controller at  500 Hz (total 1.25 ms): crossover  76.4 Hz,    7 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 1000 Hz (total 0.75 ms): crossover 126.3 Hz,    8 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 2000 Hz (total 0.50 ms): crossover 189.5 Hz,   11 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 4000 Hz (total 0.38 ms): crossover 252.2 Hz,   16 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 8000 Hz (total 0.31 ms): crossover 302.6 Hz,   26 samples per crossover cycle
+With the bracket mode (gyro delay 1 ms, controller at 2 kHz):
+  mode at  90 Hz: no notch   4.0 Hz (gain margin  6.8 dB), with notch  30.0 Hz (gain margin  6.0 dB)
+  mode at 150 Hz: no notch  11.2 Hz (gain margin  6.3 dB), with notch  41.1 Hz (gain margin  6.2 dB)
+  mode at 300 Hz: no notch  61.0 Hz (gain margin  6.0 dB), with notch  53.8 Hz (gain margin  7.1 dB)
+With a 300 Hz mode, a 0.25 ms gyro and an 8 kHz controller:
+  with notch: crossover 104.9 Hz, phase margin 46.4 deg, gain margin  6.0 dB
+Aliasing: a 1960 Hz vibration sampled at 2000 Hz looks like 40 Hz
+  averaging 4 samples at 8 kHz passes 2.3% of it (delay 0.19 ms)
+Base sways +-2 deg at 3 Hz:
+  rate loop  5 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.406 deg (20.3% of the base), 97.4 px at 240 px/deg
+  rate loop 10 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.183 deg (9.2% of the base), 44.0 px at 240 px/deg
+  rate loop 20 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.049 deg (2.4% of the base), 11.7 px at 240 px/deg
+  rate loop 60 Hz (8000 Hz controller, 0.25 ms gyro, 300 Hz mode): camera moves +-0.006 deg (0.3% of the base), 1.5 px at 240 px/deg
+A 3 deg/s vibration at 1960 Hz on the gyro, base still, 20 Hz loop at 2 kHz:
+  vibration seen by the loop 0.00 deg/s: camera wobbles +-0.4 millidegrees
+  vibration seen by the loop 3.00 deg/s: camera wobbles +-7.6 millidegrees
+  vibration seen by the loop 0.07 deg/s: camera wobbles +-0.3 millidegrees
+```
+
+## Trying it in Simulink
+
+The fastest way to feel these limits is to take the Simulink model from the PID article and change one thing at a time. No new blocks are needed.
+
+- **Delay:** change the Transport Delay block in the gyro path from 1 ms to 0.25 ms or 2 ms.
+- **Sample rate:** change the sample time of the Zero-Order Hold, the Discrete Transfer Fcn (notch) and the Discrete PID Controller blocks together, and recompute the notch coefficients for the new rate with `c2d`.
+- **Aliasing:** add a Sine Wave block at 1,960 Hz to the gyro signal, before the Zero-Order Hold, and watch a 40 Hz wobble appear in the camera angle. Run the plant with a fixed-step solver at 20 kHz or faster so the sine is represented properly.
+- **The mode:** change the natural frequency in the bracket's Transfer Fcn block, and the notch to match.
+
+## What comes next
+
+That finishes the inside of the gimbal: a model, two tuned loops, an angle estimate and the limits on all of them. The next article turns to the camera itself, and to boresight: what it is, how to measure it, and how to correct it.
+
+<KeyTakeaways lang="en">
+- A faster rate loop rejects base motion much better: on our gimbal, going from 20 Hz to 60 Hz cut the leftover motion from 2.4% to 0.3%.
+- Delay costs 360·f·T_d degrees of phase. The gyro's own filtering is often the largest delay, and then a faster controller helps little.
+- Vibration above half the sample rate folds back as a slow, fake motion that the loop tries to cancel. Anti-alias filtering prevents it, at the cost of delay.
+- A lightly damped structural mode limits the loop to a small fraction of its frequency. A notch helps when the mode is close and hurts when it is far.
+- Check the mode, then the delay, then vibration above Nyquist, and raise the sample rate last.
+</KeyTakeaways>

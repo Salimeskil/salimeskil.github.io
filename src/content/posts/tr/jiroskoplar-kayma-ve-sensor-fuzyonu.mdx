@@ -1,0 +1,263 @@
+---
+title: "Jiroskoplar, kayma ve sensör füzyonu"
+description: "Bir gimbalin açı kestirimi nereden gelir: jiroskopu integre etmek neden kayar, ivmeölçer tek başına neden hızlanmaya kanar ve sapma kestirimli bir tamamlayıcı filtre ikisini nasıl birleştirir. Çalıştırabileceğiniz bir simülasyonla."
+lang: tr
+translationKey: gyros-drift-and-sensor-fusion
+urlSlug: jiroskoplar-kayma-ve-sensor-fuzyonu
+date: 2026-12-21
+part: 4
+tags: ["gimbal", "sensörler", "sensör füzyonu"]
+---
+import ComplementaryFilter from '../../../components/diagrams/ComplementaryFilter.astro';
+import TiltErrors from '../../../components/diagrams/TiltErrors.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+[Geçen yazıda](/tr/articles/gimbal-icin-pid-hiz-ve-konum-dongusu/) açı döngüsünün kameranın açısını bilmesi gerekiyordu ve ben ona doğrudan gerçek açıyı verdim. Gerçek bir gimbalde böyle bir şey yok. Hızı ölçen bir jiroskop, yerçekimini hisseden bir ivmeölçer ve motorların üzerinde enkoderler var. Hiçbiri kameranın uzaydaki açısını tek başına vermiyor. Bu yazı onlardan iyi bir açı çıkarmakla ilgili.
+
+Gimbal öncekilerle aynı uydurma gimbal, sensörler de öyle. Her sayı, kodu yazının sonunda olan bir dakikalık bir simülasyondan geliyor.
+
+## Her sensör aslında neyi ölçer
+
+- **Jiroskop**, kameranın uzaydaki dönme hızını ölçer. Hızlı ve pürüzsüzdür, hız döngüsü de onunla çalışır. Ama bir **sapması** vardır: kamera tamamen dururken bile küçük bir hız okur. Bizimki açıldığında 0,2°/s sapmayla uyanıyor ve sıcaklık değiştikçe bu sapma yavaşça geziniyor.
+- **İvmeölçer**, kendisini taşıyan kuvveti ölçer. Duran bir araçta bu yerçekimidir. Kameranın eksenleri boyunca iki bileşenden eğimi bulursunuz: $\theta_{\text{acc}} = \operatorname{atan2}(a_x, a_z)$. Hiç kaymaz, çünkü yerçekimi hep aşağıyı gösterir. Ama gürültülüdür ve yerçekimini aracın kendi ivmesinden ayıramaz.
+- **Enkoderler**, her motorun açısını çok hassas ölçer. Bu, kameranın dünyaya göre değil, gimbalin gövdesine göre açısıdır. Gövde eğilirse enkoder bunu fark etmez.
+
+Yani tek bir sensör yetmiyor. Jiroskop kısa sürelerde iyi, uzun sürelerde kötü. İvmeölçer tam tersi. Sensör füzyonu, her birini iyi olduğu yerden almanın yolu.
+
+## Jiroskopu integre etmek
+
+Hızdan açı bulmanın akla gelen yolu onu integre etmek:
+
+$$
+\hat\theta(t) = \int_0^t \omega_{\text{gyro}}\,dt.
+$$
+
+Sapma $b$ de integre olur ve düz bir çizgi halinde büyüyen bir hataya dönüşür: $b\,t$. 0,2°/s, bir gimbalin gördüğü hızların yanında küçük kalır, ama bir dakikada 12°’ye, bir saatte iki tam tura ulaşır. Simülasyonda kestirim 60 saniyenin sonunda 12,5° şaşıyor.
+
+| Jiroskopta kalan sapma | Bir dakika sonra hata | Bir saat sonra hata |
+|---|---|---|
+| 0,2°/s | 12° | 720° |
+| 0,02°/s | 1,2° | 72° |
+| 0,002°/s | 0,12° | 7° |
+
+Gürültü de integre olur, ama yalnızca zamanın karekökü kadar büyür. Bizimki gibi bir jiroskopta asıl sorun açık ara sapma.
+
+Ucuz bir ilk adım, açılışta kamera sabit dururken sapmayı ölçüp çıkarmak. İki saniyelik ortalamamız onu 0,201°/s buluyor, gerçek değer 0,200°/s. Büyük bir iyileşme, ama sapma ölçüldükten sonra da geziniyor ve simülasyonda kestirim bir dakika sonra yine 0,46° şaşıyor. Uzun bir uçuşta ya da uzun bir çekim gününde bu büyümeye devam eder.
+
+## Yerçekimine sormak
+
+İvmeölçer eğimi doğrudan verdiği için kayamaz. Ama onunla da iki şey ters gidiyor.
+
+Gürültülü. Örnek başına 3 mg’lık gürültümüz 0,17°’lik bir eğim titremesi demek ve açı döngüsü bunu memnuniyetle kamera sarsıntısına çevirir.
+
+Daha kötüsü, yerçekimini değil ivmeyi ölçüyor. Araç 2 m/s² ile hızlanırken ivmeölçer yerçekimine ek olarak bunu da hisseder ve gösterdiği "aşağı" geriye doğru şu kadar yatar:
+
+$$
+\arctan\frac{2}{9{,}81} \approx 11{,}5^\circ.
+$$
+
+Simülasyonda 30 ile 35. saniyeler arasında tam olarak bu oluyor: ivmeölçerin eğimi 12°’ye kadar şaşıyor. Fren yapmak, dönmek ve tümsekler de aynı etkiyi yaratır.
+
+## Tamamlayıcı filtre
+
+Fikir şu: hızlı değişimlerde jiroskobu izle, yavaş olanları ivmeölçer düzeltsin. Laplace düzleminde bir filtre olarak yazınca:
+
+$$
+\hat\theta = \frac{\tau s}{\tau s + 1}\,\frac{\omega_{\text{gyro}}}{s} + \frac{1}{\tau s + 1}\,\theta_{\text{acc}}.
+$$
+
+Jiroskoptan gelen açı bir yüksek geçiren filtreden, ivmeölçerin eğimi bir alçak geçirenden geçiyor, ikisi de aynı zaman sabiti $\tau$ ile. İki filtrenin toplamı tam olarak 1, adı da buradan geliyor: gerçek açı olduğu gibi geçiyor ve her sensörün hatası yalnızca o sensörün iyi olduğu frekans aralığında içeri giriyor.
+
+Kodda bunu Şekil 1’deki gibi yazmak daha kolay. Kestirim jiroskopla ilerliyor, ivmeölçerle arasındaki fark da onu dürtüyor:
+
+$$
+\dot{\hat\theta} = \omega_{\text{gyro}} + \frac{1}{\tau}\big(\theta_{\text{acc}} - \hat\theta\big).
+$$
+
+<ComplementaryFilter num={1} lang="tr" />
+
+$\tau$’yu seçmek bir pazarlık. Kısa bir $\tau$ ivmeölçere daha çok güvenir, böylece jiroskop sapması $b$ yalnızca küçük, sabit bir hata bırakır: $b\,\tau$. Uzun bir $\tau$ ivmeölçerin gürültüsünü ve ivme hatalarını daha iyi yumuşatır, ama daha büyük bir sapma hatası bırakır.
+
+| Kestirim | Dururken hata | Hızlanırken en kötü | 60 s sonra hata |
+|---|---|---|---|
+| Yalnız jiroskop | kayıyor | 8,2° (ivmeden değil, kaymadan) | 12,5° |
+| Jiroskop, sapma açılışta ölçülmüş | 0,11° | 0,18° | 0,46° |
+| Yalnız ivmeölçer | 0,00° ± 0,17° | 12,3° | 0,13° |
+| Tamamlayıcı, $\tau$ = 0,5 s | 0,10° | 11,6° | 0,11° |
+| Tamamlayıcı, $\tau$ = 2 s | 0,41° | 11,0° | 0,44° |
+| Tamamlayıcı, $\tau$ = 10 s | 1,84° | 6,5° | 2,52° |
+
+İki şey göze çarpıyor. Sabit hatalar tam olarak $b\,\tau$: 0,2°/s sapmamız için 0,1°, 0,4° ve 2°. Ve hiçbir $\tau$ seçimi beş saniyelik hızlanmayı çözmüyor. 10 saniyelik bir filtre hatayı yarıya indiriyor, ama geri kalan zamanda 2°’lik bir kayıklık pahasına.
+
+## Sapmayı çıkarmak ve ne zaman dinlememek gerektiğini bilmek
+
+İki küçük ekleme iki sorunu da çözüyor.
+
+**Sapmayı kestir.** İvmeölçer kestirimi hep aynı yöne çekiyorsa, jiroskop büyük ihtimalle sapmalıdır. Farkı integre etmek sapmanın bir kestirimini, $\hat b$’yi verir. Bu da jiroskoptan çıkarılır:
+
+$$
+\dot{\hat b} = -k_b\,\big(\theta_{\text{acc}} - \hat\theta\big), \qquad
+\dot{\hat\theta} = \omega_{\text{gyro}} - \hat b + \frac{1}{\tau}\big(\theta_{\text{acc}} - \hat\theta\big).
+$$
+
+Şekil 1’deki alt yol bu. Yapısı, referansı ivmeölçer olan bir PI kontrolcünün aynısı. $k_b = 0{,}05$ ile sabit kayıklık 0,41°’den 0,04°’ye iniyor.
+
+**İvmeölçer yanılırken onu dinleme.** Araç hızlanırken ölçülen ivmenin büyüklüğü artık tam olarak $g$ değil. Bizimki hızlanırken 9,81 m/s² yerine 10,01 m/s². Filtre $|a|$’nın 0,2 saniyelik ortalamasını alıyor. Bu ortalama $g$’den 0,05 m/s²’den fazla saparsa düzeltmeyi atlayıp yalnız jiroskopla devam ediyor. Bu kapı olmadan sapma kestiricisi de kanıyor: dakikanın sonunda bile sapmayı 0,256°/s sanıyor, gerçek değer ise 0,221°/s.
+
+| Kestirim | Dururken hata | Hızlanırken en kötü | 60 s sonra hata |
+|---|---|---|---|
+| $\tau$ = 2 s, sapma kestirimli | 0,04° | 12,1° | −0,10° |
+| $\tau$ = 2 s, sapma kestirimli, kapılı | 0,04° | 0,56° | 0,00° |
+
+Şekil 2 dakikanın tamamını gösteriyor.
+
+<TiltErrors num={2} lang="tr" />
+
+Kapı kaba bir araç. Sabit bir dönüş, görünen yerçekiminin büyüklüğünü pek değiştirmeden onu yatırır. Uzun ve yumuşak bir hızlanma da eşiğin altında kalabilir. Araç kendi hızından ve yönünden nasıl hızlandığını gimbale söyleyebiliyorsa, ivmeölçeri yok saymak yerine o ivmeyi çıkarmak daha iyidir.
+
+## Enkoderler nerede devreye giriyor
+
+Enkoderler yukarıdaki filtrede yok, ama gimbalin yine de onlara ihtiyacı var. Kontrolcüye kameranın kendi mekaniğine göre nerede olduğunu söylüyorlar: mekanik sınırlar, kablo sınırları ve "tam karşıya bak" düğmesi bunu ister. Aracın kendi duruş sensörü varsa, kameranın uzaydaki açısı aracın duruşuyla enkoder açılarının aynı çerçevede toplamıdır. Bu da ilk kestirimi kontrol etmek için ikinci, bağımsız bir kestirim verir.
+
+Pan ekseni daha zor. Yerçekimi kameranın düşey eksen etrafında hangi yöne baktığı hakkında hiçbir şey söylemez, yani ivmeölçer pan kaymasını düzeltemez. Bilinen seçenekler şunlar: bir manyetometre (motorların mıknatısları onu bozar), aracın kendi yönünü pan enkoderiyle birleştirmek ya da pan’ın yavaşça kaymasına izin verip operatörün düzeltmesi.
+
+## Tek paragrafta Kalman filtresi
+
+Burada sık sık Kalman filtresi kullanıldığını görürsünüz. Tek eksen, bir jiroskop ve bir ivmeölçer için, açıyı ve sapmayı izleyen bir Kalman filtresi tam olarak Şekil 1’deki yapıya oturur. Farkı, $\tau$ ve $k_b$’yi elle değil sensörlerin gürültü seviyelerinden seçmesi ve bir sensöre daha az güvenilmesi gerektiğini bildiğinde onları değiştirebilmesi. Üç ekseni aradaki bağlaşımla birlikte ele almak için Kalman filtresi ya da akrabalarından biri standart araçtır. Ne yaptıklarını anlamanın en iyi yolu yine de tamamlayıcı filtre.
+
+## Kod
+
+Aşağıdaki betik sensörleri uyduruyor, bir aracın üzerinde bir dakika çalıştırıyor ve bu yazıdaki her kestirimi deniyor. Yalnızca NumPy gerekiyor.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(4)
+
+# ---- The made-up sensors on the camera (tilt axis). ----
+FS = 2000                        # Hz, controller and filter rate
+TS = 1/FS
+G = 9.81
+GYRO_NOISE = np.radians(0.05)    # rad/s rms per sample (as in the last article)
+GYRO_BIAS = np.radians(0.2)      # rad/s, the bias this gyro happens to wake up with
+BIAS_WALK = np.radians(0.002)    # rad/s per sqrt(s), slow wander of the bias
+ACC_NOISE = 0.003*G              # m/s^2 rms per sample (3 mg)
+
+# ---- One minute on a moving vehicle. ----
+T = 60.0
+t = np.arange(0, T, TS)
+n = len(t)
+# The true tilt of the camera in space: held still by the loops, except for a
+# 20 degree tilt between 12 and 14 s, and back between 44 and 46 s.
+def smooth_step(t, t0, t1):
+    x = np.clip((t - t0)/(t1 - t0), 0, 1)
+    return x*x*(3 - 2*x)
+theta = np.radians(20)*(smooth_step(t, 12, 14) - smooth_step(t, 44, 46))
+omega = np.gradient(theta, TS)
+# The vehicle speeds up at 2 m/s^2 between 30 and 35 s (forward is along the camera's x).
+a_fwd = 2.0*((t >= 30) & (t < 35))
+
+# What the sensors report.
+bias = GYRO_BIAS + np.cumsum(BIAS_WALK*np.sqrt(TS)*rng.standard_normal(n))
+gyro = omega + bias + GYRO_NOISE*rng.standard_normal(n)
+# Accelerometer in the camera frame: gravity plus the vehicle's acceleration.
+ax = G*np.sin(theta) + a_fwd*np.cos(theta) + ACC_NOISE*rng.standard_normal(n)
+az = G*np.cos(theta) - a_fwd*np.sin(theta) + ACC_NOISE*rng.standard_normal(n)
+theta_acc = np.arctan2(ax, az)
+
+deg = np.degrees
+
+# 1) Integrate the gyro.
+est_gyro = np.cumsum(gyro)*TS
+# 2) Integrate the gyro after measuring its bias for the first 2 s (camera still).
+b0 = gyro[t < 2].mean()
+est_gyro_cal = np.cumsum(gyro - b0)*TS
+print(f"Bias measured at start-up: {deg(b0):.3f} deg/s (true {deg(GYRO_BIAS):.3f})")
+
+def complementary(tau, bias_ki=0.0, gate=None):
+    """theta_hat follows the gyro, and is pulled toward the accelerometer's tilt with time constant tau.
+    bias_ki > 0 also estimates the gyro bias. gate: skip the pull when |a| differs from g by more than this."""
+    th, b = theta_acc[0], 0.0
+    out, bout = np.empty(n), np.empty(n)
+    mag = np.hypot(ax, az)
+    mag_lp = G
+    for k in range(n):
+        mag_lp += (mag[k] - mag_lp)*TS/0.2          # 0.2 s average of |a|
+        e = theta_acc[k] - th
+        if gate is not None and abs(mag_lp - G) > gate:
+            e = 0.0                                   # do not trust the accelerometer now
+        b -= bias_ki*e*TS
+        th += (gyro[k] - b + e/tau)*TS
+        out[k], bout[k] = th, b
+    return out, bout
+
+def report(label, est):
+    err = deg(est - theta)
+    calm = (t > 20) & (t < 28)                      # camera still, vehicle at steady speed
+    m = int(0.5*FS)
+    wobble = err - np.convolve(err, np.ones(m)/m, mode="same")
+    acc = (t >= 30) & (t < 40)
+    print(f"  {label:34s} jitter {wobble[calm].std():5.3f} deg rms | offset {err[calm].mean():+5.2f} deg"
+          f" | worst while speeding up {abs(err[acc]).max():5.2f} deg | at 60 s {err[-1]:+6.2f} deg")
+    return err
+
+print("Tilt estimate error:")
+errs = {}
+errs["gyro"] = report("gyro only", est_gyro)
+errs["gyro_cal"] = report("gyro, bias measured at start-up", est_gyro_cal)
+errs["acc"] = report("accelerometer only", theta_acc)
+for tau in [0.5, 2.0, 10.0]:
+    est, _ = complementary(tau)
+    errs[f"cf{tau}"] = report(f"complementary, tau = {tau:g} s", est)
+est, bh = complementary(2.0, bias_ki=0.05)
+errs["cf_bias"] = report("tau = 2 s, bias estimated", est)
+print(f"    bias estimate after 60 s: {deg(bh[-1]):.3f} deg/s (true {deg(bias[-1]):.3f})")
+est, bh = complementary(2.0, bias_ki=0.05, gate=0.05)
+errs["cf_gate"] = report("tau = 2 s, bias estimated, gated", est)
+np.savez("fusion.npz", t=t[::20], **{k: v[::20] for k, v in errs.items()})
+
+# How fast does the bias error grow without any correction?
+for b in [0.2, 0.02, 0.002]:
+    print(f"  a {b} deg/s bias left in the gyro: {b*60:.2f} deg after a minute, {b*3600:.0f} deg after an hour")
+```
+
+Çıktısı:
+
+```text
+Bias measured at start-up: 0.201 deg/s (true 0.200)
+Tilt estimate error:
+  gyro only                          jitter 0.000 deg rms | offset +4.94 deg | worst while speeding up  8.24 deg | at 60 s +12.54 deg
+  gyro, bias measured at start-up    jitter 0.000 deg rms | offset +0.11 deg | worst while speeding up  0.18 deg | at 60 s  +0.46 deg
+  accelerometer only                 jitter 0.171 deg rms | offset +0.00 deg | worst while speeding up 12.25 deg | at 60 s  +0.13 deg
+  complementary, tau = 0.5 s         jitter 0.001 deg rms | offset +0.10 deg | worst while speeding up 11.63 deg | at 60 s  +0.11 deg
+  complementary, tau = 2 s           jitter 0.000 deg rms | offset +0.41 deg | worst while speeding up 10.99 deg | at 60 s  +0.44 deg
+  complementary, tau = 10 s          jitter 0.000 deg rms | offset +1.84 deg | worst while speeding up  6.52 deg | at 60 s  +2.52 deg
+  tau = 2 s, bias estimated          jitter 0.000 deg rms | offset +0.04 deg | worst while speeding up 12.05 deg | at 60 s  -0.10 deg
+    bias estimate after 60 s: 0.256 deg/s (true 0.221)
+  tau = 2 s, bias estimated, gated   jitter 0.000 deg rms | offset +0.04 deg | worst while speeding up  0.56 deg | at 60 s  +0.00 deg
+  a 0.2 deg/s bias left in the gyro: 12.00 deg after a minute, 720 deg after an hour
+  a 0.02 deg/s bias left in the gyro: 1.20 deg after a minute, 72 deg after an hour
+  a 0.002 deg/s bias left in the gyro: 0.12 deg after a minute, 7 deg after an hour
+```
+
+## Simulink'te kurmak
+
+Filtre, MATLAB Function bloğu kullanmadan standart bloklarla kurulacak kadar küçük. Bu modeli çalıştırmadım. Çıktısı gösterilen, yukarıdaki Python betiği. Her yerde örnekleme süresi 1/2000 s.
+
+- **İvmeölçer eğimi:** atan2’ye ayarlı bir Trigonometric Function bloğu, girişleri $a_x$ ve $a_z$.
+- **Hata:** $\theta_{\text{acc}} - \hat\theta$ için bir Sum bloğu.
+- **Kapı:** $|a|$ için hypot’a ayarlı bir Math Function bloğu, 0,2 saniyelik ortalama için bir Discrete Transfer Fcn bloğu, $-g$ değerinde bir Bias bloğu, bir Abs bloğu ve 0,05’e ayarlı bir Compare To Constant bloğu. Sonucu, hatayı ya da 0’ı geçiren bir Switch bloğuna verin.
+- **Sapma kestirimi:** kapıdan geçen hatanın üzerinde kazancı $-k_b$ olan bir Discrete-Time Integrator bloğu.
+- **Kestirim:** kapıdan geçen hata için $1/\tau$ değerinde bir Gain bloğu, jiroskobu, sapma düzeltmesini ve bu terimi toplayan bir Sum bloğu ve çıkışı $\hat\theta$ olan, ilk Sum’a geri beslenen ikinci bir Discrete-Time Integrator bloğu.
+
+## Sırada ne var
+
+Açı döngüsünün artık güvenebileceği bir açısı var, en azından eğim ekseninde. Sonraki yazı, geçen yazının öylece seçtiği diğer şeyi ele alıyor: kontrolcü neden 2 kHz’de çalışıyor ve örnekleme hızı, gecikme ve gimbalin yapısı bir hız döngüsünün ne kadar hızlı olabileceğini nasıl sınırlıyor.
+
+<KeyTakeaways lang="tr">
+- Jiroskop açıyı değil hızı ölçer. Onu integre etmek her sapmayı zamanla doğrusal büyüyen bir hataya çevirir: 0,2°/s bir dakikada 12° eder.
+- İvmeölçer eğimi yerçekiminden verir ve hiç kaymaz, ama gürültülüdür ve yerçekimini aracın kendi ivmesinden ayıramaz.
+- Tamamlayıcı filtre hızlı hareketlerde jiroskobu, yavaş hareketlerde ivmeölçeri izler. Zaman sabiti τ, sapma hatası b·τ ile gürültü ve ivme hataları arasında bir pazarlıktır.
+- İki sensör arasındaki farkı integre etmek jiroskop sapmasını kestirir. Araç hızlanırken ivmeölçeri dinlememek de filtrenin kanmasını önler.
+- Enkoderler kameranın dünyaya göre değil gövdeye göre açısını verir. Pan ekseninin yerçekimi referansı yoktur, bu yüzden başka bir kaynağa ya da yavaş, elle düzeltmeye ihtiyaç duyar.
+</KeyTakeaways>

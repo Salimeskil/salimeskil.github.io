@@ -1,0 +1,318 @@
+---
+title: "Döngü hızı neden önemli: örnekleme, gecikme, rezonans"
+description: "Bir gimbalin hız döngüsünün ne kadar hızlı olabileceğini gerçekte ne sınırlar: jiroskoptaki ve kontrolcüdeki gecikme, örtüşme (aliasing) ve ilk yapısal mod. Ayrıca daha hızlı bir döngünün hareketli bir gövdede ne kazandırdığı. Çalıştırabileceğiniz bir simülasyonla."
+lang: tr
+translationKey: why-loop-speed-matters
+urlSlug: dongu-hizi-neden-onemli
+date: 2026-12-21
+part: 5
+tags: ["gimbal", "kontrol tasarımı", "sayısal kontrol"]
+---
+import FastestLoop from '../../../components/diagrams/FastestLoop.astro';
+import AliasDemo from '../../../components/diagrams/AliasDemo.astro';
+import KeyTakeaways from '../../../components/KeyTakeaways.astro';
+
+[PID yazısında](/tr/articles/gimbal-icin-pid-hiz-ve-konum-dongusu/) hız döngüsünü 20 Hz’de kesişecek şekilde ayarladım, kontrolcüyü de 2 kHz’de çalıştırdım ama nedenini pek anlatmadım. Bu yazı o boşluğu dolduruyor. Bir hız döngüsünün ne kadar hızlı olabileceğini üç şey sınırlıyor: gecikme, örtüşme ve gimbalin kendi yapısı. Hangisi en düşükse sınırı o koyuyor. Bu yüzden daha hızlı bir işlemci almadan önce hangisiyle uğraştığınızı bilmek işe yarar.
+
+Buradaki her şey aynı uydurma eğim eksenini ve aynı ayar kuralını kullanıyor: $K_p = J\omega_c/K_t$ ve $K_i = K_p\,\omega_c/5$. Betik yazının sonunda.
+
+## Önce, hız ne kazandırır
+
+Hız döngüsünün görevi, gövde hareket ederken kamerayı sabit tutmak. Döngü ne kadar hızlıysa gövdenin hareketinden o kadar azı geçer. Aşağıda kamera, 3 Hz’de ±2° sallanan bir gövdenin üzerinde. Sürtünme, gürültü ve braket moduyla birlikte zaman düzleminde dört farklı hız döngüsü için simüle edildi:
+
+| Hız döngüsü kesişimi | Kamera hareketi | Gövde hareketinden payı | Derece başına 240 piksel ile |
+|---|---|---|---|
+| 5 Hz | ±0,406° | %20,3 | 97 px |
+| 10 Hz | ±0,183° | %9,2 | 44 px |
+| 20 Hz (geçen yazıdaki) | ±0,049° | %2,4 | 12 px |
+| 60 Hz (daha sert braket, daha hızlı jiroskop, 8 kHz) | ±0,006° | %0,3 | 1,5 px |
+
+10 Hz’den 20 Hz’e çıkmak kalan hareketi neredeyse dörtte birine indiriyor, 60 Hz’e çıkmak da bir sekiz kat daha. Hızın peşinden koşmaya değmesinin nedeni bu. Yazının geri kalanı önündeki engellerle ilgili.
+
+## Gecikme faz yer
+
+Döngüdeki her gecikme $T_d$, nereden gelirse gelsin, frekansla büyüyen bir faz gecikmesi ekler:
+
+$$
+\varphi = 360^\circ \times f \times T_d.
+$$
+
+| Gecikme | 10 Hz’de | 20 Hz’de | 50 Hz’de |
+|---|---|---|---|
+| 0,25 ms | 0,9° | 1,8° | 4,5° |
+| 1 ms | 3,6° | 7,2° | 18° |
+| 2 ms | 7,2° | 14,4° | 36° |
+
+Bir hız döngüsünün harcayacak fazı azdır. Atalet zaten 90° götürür, PI’ın integrali yaklaşık 11° daha ekler ve biz en az 45° pay istiyoruz. Geriye her şey için kabaca 35° kalıyor. 1 ms gecikmeyle bu 35° 100 Hz civarında tükeniyor. Kontrolcünün kendi yarım örneğini de ekleyince bizim gimbalde sınır 76 Hz çıkıyor.
+
+Gecikme nereden geliyor? Sayısal bir hız döngüsünde genellikle dört parçası var:
+
+- **Jiroskobun kendi filtrelemesi.** Bir MEMS jiroskop içeride örnekler alır ve siz okumadan önce çıkışını filtreler. Genelde en büyük parça budur ve veri sayfası onu bir bant genişliği ya da grup gecikmesi olarak verir. Bizimki 1 ms.
+- **Verinin dışarı çıkması.** Sayısal bir veri yolunun örneği işlemciye taşıması biraz zaman alır.
+- **Hesaplama.** Çıkış aynı örnekte değil bir sonrakinde gidiyorsa, bu tam bir örneklik gecikmedir.
+- **Çıkışı tutmak.** Motor akımı güncellemeler arasında sabit tutulur. Bu da ortalamada yarım örnek eder: $T_s/2$.
+
+Bunlardan yalnızca son ikisi kontrolcünün örnekleme hızına bağlı.
+
+## Daha hızlı örneklemek sandığınızdan az işe yarar
+
+Şekil 1, tamamen rijit, hayali bir gimbalde 45° faz payını koruyarak ulaşılabilen en hızlı kesişimi, farklı kontrolcü hızları ve iki jiroskop için gösteriyor.
+
+<FastestLoop num={1} lang="tr" />
+
+1 ms’lik jiroskobumuzla 2 kHz’den 8 kHz’e çıkmak sınırı 76 Hz’den 90 Hz’e taşıyor. Dört kat hesaplama, %17 daha fazla hız için. Kontrolcünün $T_s/2$’si zaten toplam gecikmenin yalnızca beşte biriydi. Yalnızca 0,25 ms ekleyen bir jiroskopla aynı adım 190 Hz’den 300 Hz’e çıkarıyor, çünkü artık örnekleme hızı gecikmenin büyük bir parçası.
+
+Yani ilk soru "kontrolcüm ne kadar hızlı çalışıyor?" değil, "jiroskop okumam ne kadar eski?". Yaygın bir pratik kural, örnekleme hızını kesişimin 20 ila 40 katı tutmaktır. Bizim 2 kHz’lik kontrolcümüz ve 20 Hz’lik döngümüz 100 katta, yani yalnızca gecikmeye bakarsak bolca yer var. O yeri sonraki iki sınır yiyor.
+
+## Örtüşme: olmayan hareket
+
+Örneklenmiş bir sinyal, aralarında örnekleme hızının katı kadar fark olan frekansları birbirinden ayıramaz. Örnekleme hızının yarısının, yani Nyquist frekansının üstündeki her şey aşağı katlanır. 2 kHz’de örneklenen 1960 Hz’lik bir titreşim, 40 Hz’lik bir titreşimle tamamen aynı görünür:
+
+$$
+f_{\text{alias}} = |f - k f_s| = |1960 - 2000| = 40\ \text{Hz}.
+$$
+
+<AliasDemo num={2} lang="tr" />
+
+1960 Hz’lik bir titreşim nereden gelir? Bir fandan, bir pompadan, bir dronun pervane kanatlarının harmoniklerinden ya da gimbalin kendi braketinin yüksek bir modda çınlamasından. Kamera bu frekansta neredeyse hiç kıpırdamaz, ama jiroskop titreşimi hisseder. Örneklendikten sonra kontrolcü, döngünün tam kazancı olduğu yerde 40 Hz’lik bir sinyal görür ve var olmayan bir hareketi bastırmak için motoru sürer. Kamera bu sefer gerçekten hareket etmeye başlar.
+
+Simülasyonda jiroskobun üzerindeki 1960 Hz’lik, 3°/s’lik bir titreşim duran kamerayı ±7,6 milidereceye kadar sallıyor. Bu, bizim yakınlaştırmamızda yaklaşık ±2 piksel. Titreşim olmadan jiroskop gürültüsünün yarattığı sallantı ±0,4 miliderece.
+
+Çaresi örneklemeden önce filtrelemek, böylece Nyquist’in üstündeki hiçbir şey örneklere ulaşmaz. Jiroskobun içindeki filtre tam da bunun için var ve gecikme eklemesinin nedeni de bu. Örneğin 8 kHz’de örnek alıp her 2 kHz’lik çıkış için dört örneğin ortalamasını veren bir jiroskop, 1960 Hz’lik titreşimin yalnızca %2,3’ünü geçirir ve buna karşılık 0,19 ms gecikme ekler. Titreşim bu oranda küçültülünce sallantı ±0,3 milidereceye, yani gürültü seviyesine iniyor. (Bu koşuda ek 0,19 ms’lik gecikme hesaba katılmadı. 20 Hz’de yaklaşık 1,4° faza mal olurdu.)
+
+Yani örtüşme önleyici filtre de bir pazarlık: daha güçlü bir filtre daha çok titreşimi keser ama daha çok gecikme ekler. Titreşimin frekansını biliyorsanız, mekanik yalıtım ya da sahte frekansı döngünün bandından uzak tutan bir örnekleme hızı, daha ağır bir filtreden ucuza gelebilir.
+
+## İlk rezonans bir tavan koyar
+
+PID yazısında jiroskobun oturduğu braket 90 Hz’de, çok az sönümle esniyordu. Mod tepesinde döngü kazancını yaklaşık 12 katına çıkarıyor ve tek başına 20 Hz’lik bir döngüyü, çentik filtresi eklenene kadar kararsız yapmıştı. Aynı ayar kuralı, 1 ms’lik jiroskop ve 2 kHz’lik kontrolcüyle, 45° faz payı ve 6 dB kazanç payı için şu sınırları veriyor:
+
+| Braket modu | En hızlı döngü, çentiksiz | En hızlı döngü, çentikli |
+|---|---|---|
+| 90 Hz | 4,0 Hz | 30,0 Hz |
+| 150 Hz | 11,2 Hz | 41,1 Hz |
+| 300 Hz | 61,0 Hz | 53,8 Hz |
+
+Bu tabloda üç ders var.
+
+- **Çentik olmadan, az sönümlü bir mod kendi frekansının yalnızca küçük bir kesrine izin verir.** 90 Hz’de döngü 4 Hz civarının altında kalmak zorunda, modun yirmide biri.
+- **Mod yakınsa çentik çok şey kazandırır.** Bizim 20 Hz’lik döngümüzün çalışmasının tek nedeni o.
+- **Çentik bedava değil.** 300 Hz’de çentiğin kesişim civarındaki faz gecikmesi, verdiğinden fazlasını alıyor ve döngü çentiksiz daha hızlı. Mod uzaklaşınca sınırı yine gecikme koyuyor.
+
+Düşük bir modun gerçek çaresi mekanik: daha sert ve daha hafif bir braket ya da kameraya daha yakın oturan bir jiroskop. Mod 300 Hz’de, jiroskop 0,25 ms ve kontrolcü 8 kHz olunca aynı kural çentikle 105 Hz’lik bir kesişime ulaşıyor. İlk tablonun son satırı bu, 60 Hz’de biraz daha temkinli çalıştırılmış hali. Kamera hareketini 12 pikselden 1,5 piksele indiren de bu.
+
+## Hepsini bir araya koymak
+
+Bir hız döngüsü daha hızlı olmuyorsa, üç sınırı bu sırayla kontrol edin:
+
+1. **İlk yapısal modu bulun.** Modelleme yazısındaki gibi ölçün. Hedeflediğiniz kesişimin yaklaşık on katından düşükse bir çentik planlayın ve mümkünse modu mekanik olarak yukarı taşıyın.
+2. **Gecikmeyi toplayın.** Jiroskobun filtrelemesi, veri yolu, hesaplama ve yarım örnek. Bunu $360 \times f \times T_d$ ile hedef kesişiminizdeki faza çevirin. 20°’yi geçiyorsa, daha hızlı bir jiroskop ya da daha kısa bir yol, daha hızlı bir kontrolcüden fazla işe yarar.
+3. **Nyquist’in üstündeki titreşimlere bakın.** Fanlar, pompalar, pervaneler ve braketin yüksek modları. Örnekleme hızınızın bir katına yakın duran bir şey, yavaş ve gerçek bir sallantı olarak ortaya çıkar.
+4. **Örnekleme hızını en son artırın,** o da yalnızca gecikme tablosunun işe yarayacağını söylediği kadar.
+
+## Kod
+
+Aşağıdaki betik bu yazıdaki her sayıyı hesaplıyor. Yalnızca NumPy gerekiyor. Zaman simülasyonu PID yazısındaki kaskadın aynısını çalıştırıyor. Hem 2 kHz’lik hem 8 kHz’lik kontrolcü sığsın diye 40 kHz’de çalışıyor ve her koşu birkaç saniye sürüyor.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(5)
+
+# ---- The made-up tilt axis from the earlier articles. ----
+KT, J, B, TC = 0.08, 0.004, 0.02, 0.003   # N*m/A, kg*m^2, N*m*s/rad, N*m
+J_ID, B_ID = 0.0039, 0.0191               # the identified model
+NOISE = np.radians(0.05)                  # rad/s rms gyro noise per sample
+I_MAX = 2.0                               # A
+
+def mode(s, fn, z=0.04):
+    wn = 2*np.pi*fn
+    return wn**2/(s**2 + 2*z*wn*s + wn**2)
+
+def notch(s, fn, zz=0.04, zp=0.5):
+    wn = 2*np.pi*fn
+    return (s**2 + 2*zz*wn*s + wn**2)/(s**2 + 2*zp*wn*s + wn**2)
+
+def loop_gain(f, fc, delay, fn=None, use_notch=False):
+    """Rate-loop gain with the PI rule from the last article (Kp = J*wc/Kt, Ki = Kp*wc/5)."""
+    s = 2j*np.pi*f
+    wc = 2*np.pi*fc
+    kp = J_ID*wc/KT; ki = kp*wc/5
+    L = (kp + ki/s)*KT*np.exp(-s*delay)/(J_ID*s + B_ID)
+    if fn:
+        L = L*mode(s, fn)
+        if use_notch:
+            L = L*notch(s, fn)
+    return L
+
+def margins(f, L):
+    mag, ph = abs(L), np.unwrap(np.angle(L))
+    i = np.where((mag[:-1] >= 1) & (mag[1:] < 1))[0][0]
+    pm = 180 + np.degrees(ph[i])
+    k = np.floor((np.degrees(ph) + 180)/360)
+    cross = np.where(np.diff(k) != 0)[0]
+    gm = min(-20*np.log10(mag[cross])) if len(cross) else np.inf
+    return f[i], pm, gm
+
+F = np.logspace(-1, np.log10(5000), 40000)
+
+def fastest(delay, fn=None, use_notch=False, pm_min=45.0, gm_min=6.0):
+    """Highest crossover target that still keeps both margins."""
+    best = None
+    for fc in np.arange(2.0, 300.0, 0.5):
+        fx, pm, gm = margins(F, loop_gain(F, fc, delay, fn, use_notch))
+        if pm >= pm_min and gm >= gm_min:
+            best = (fc, fx, pm, gm)
+        elif best is not None:
+            break
+    return best
+
+# 1) Phase that a delay costs.
+print("Phase lost to a delay:")
+for d in [0.25e-3, 1e-3, 2e-3]:
+    print(f"  {d*1e3:4.2f} ms: " + ", ".join(f"{360*f*d:4.1f} deg at {f} Hz" for f in [10, 20, 50]))
+
+# 2) A perfectly stiff gimbal: only the delay limits the loop.
+print("Stiff gimbal (no bracket mode), fastest rate loop with 45 deg phase margin:")
+for gyro_delay in [1e-3, 0.25e-3]:
+    for fs in [500, 1000, 2000, 4000, 8000]:
+        delay = gyro_delay + 0.5/fs
+        fc, fx, pm, gm = fastest(delay)
+        print(f"  gyro delay {gyro_delay*1e3:4.2f} ms, controller at {fs:4d} Hz (total {delay*1e3:4.2f} ms):"
+              f" crossover {fx:5.1f} Hz, {fs/fx:4.0f} samples per crossover cycle")
+
+# 3) The bracket mode sets its own ceiling.
+print("With the bracket mode (gyro delay 1 ms, controller at 2 kHz):")
+delay = 1e-3 + 0.5/2000
+for fn in [90, 150, 300]:
+    a = fastest(delay, fn, False)
+    b = fastest(delay, fn, True)
+    print(f"  mode at {fn:3d} Hz: no notch {a[1]:5.1f} Hz (gain margin {a[3]:4.1f} dB),"
+          f" with notch {b[1]:5.1f} Hz (gain margin {b[3]:4.1f} dB)")
+print("With a 300 Hz mode, a 0.25 ms gyro and an 8 kHz controller:")
+b = fastest(0.25e-3 + 0.5/8000, 300, True)
+print(f"  with notch: crossover {b[1]:5.1f} Hz, phase margin {b[2]:4.1f} deg, gain margin {b[3]:4.1f} dB")
+
+# 4) Aliasing: a 1,960 Hz vibration seen by a gyro sampled at 2 kHz.
+fs, fv = 2000, 1960
+alias = abs(fv - round(fv/fs)*fs)
+print(f"Aliasing: a {fv} Hz vibration sampled at {fs} Hz looks like {alias} Hz")
+tt = np.arange(0, 0.05, 1/fs)
+np.savez("alias.npz", t=tt, x=np.sin(2*np.pi*fv*tt))
+# A 4-sample average at 8 kHz, which is what an anti-alias filter in the gyro can look like.
+f8 = 8000
+H = abs(np.sum(np.exp(-2j*np.pi*fv*np.arange(4)/f8))/4)
+print(f"  averaging 4 samples at 8 kHz passes {H*100:.1f}% of it (delay {1.5/f8*1e3:.2f} ms)")
+
+# 5) What a faster loop buys: the camera on a swaying base, simulated in time.
+def simulate(T, fc, fs, gyro_delay, fn, base_rate, vib=0.0, fsim=40000):
+    """The cascade from the last article, rate loop and 3 Hz angle loop, with the notch at fn."""
+    wc = 2*np.pi*fc
+    kp, ki = J_ID*wc/KT, J_ID*wc/KT*wc/5
+    k_theta = 2*np.pi*min(3.0, fc/7)
+    ts = 1/fs
+    # discrete notch (pre-warped Tustin)
+    w = 2*np.pi*fn; c = w/np.tan(w/(2*fs))
+    nb = np.array([c*c + 2*0.04*w*c + w*w, 2*(w*w - c*c), c*c - 2*0.04*w*c + w*w])
+    na = np.array([c*c + 2*0.5*w*c + w*w, 2*(w*w - c*c), c*c - 2*0.5*w*c + w*w])
+    nb, na = nb/na[0], na/na[0]
+    n, m = int(T*fsim), fsim//fs
+    d = max(1, int(round(gyro_delay*fsim)))
+    hist = np.zeros(d + 1)
+    om = th = x1 = x2 = integ = u = 0.0
+    xn, yn = [0.0, 0.0], [0.0, 0.0]
+    wn = 2*np.pi*fn
+    log = []
+    for k in range(n):
+        tk = k/fsim
+        if k % m == 0:
+            gyro = hist[0] + NOISE*rng.standard_normal() + vib*np.sin(2*np.pi*1960*tk)
+            e = k_theta*(0.0 - th) - gyro
+            v = kp*e + integ
+            out = nb[0]*v + nb[1]*xn[0] + nb[2]*xn[1] - na[1]*yn[0] - na[2]*yn[1]
+            xn, yn = [v, xn[0]], [out, yn[0]]
+            u = np.clip(out, -I_MAX, I_MAX)
+            if not (abs(out) >= I_MAX and np.sign(out) == np.sign(e)):
+                integ += ki*e*ts
+            log.append((tk, th))
+        slip = om - base_rate(tk)
+        torque = KT*u - B*slip - TC*np.tanh(slip/0.002)
+        om += torque/J/fsim
+        th += om/fsim
+        x2 += (wn*wn*(om - x1) - 2*0.04*wn*x2)/fsim
+        x1 += x2/fsim
+        hist = np.append(hist[1:], x1)
+    return np.array(log).T
+
+sway = lambda t: np.radians(2)*2*np.pi*3*np.cos(2*np.pi*3*t)
+print("Base sways +-2 deg at 3 Hz:")
+cases = [(5, 2000, 1e-3, 90), (10, 2000, 1e-3, 90), (20, 2000, 1e-3, 90), (60, 8000, 0.25e-3, 300)]
+for fc, fs, gd, fn in cases:
+    t, th = simulate(2.5, fc, fs, gd, fn, sway)
+    amp = np.degrees(abs(th[t > 1.0]).max())
+    print(f"  rate loop {fc:2d} Hz ({fs} Hz controller, {gd*1e3:.2f} ms gyro, {fn} Hz mode): camera moves +-{amp:.3f} deg"
+          f" ({amp/2*100:.1f}% of the base), {amp*240:.1f} px at 240 px/deg")
+
+print("A 3 deg/s vibration at 1960 Hz on the gyro, base still, 20 Hz loop at 2 kHz:")
+still = lambda t: 0.0
+for v in [0.0, np.radians(3.0), np.radians(3.0)*H]:
+    t, th = simulate(1.5, 20, 2000, 1e-3, 90, still, vib=v)
+    print(f"  vibration seen by the loop {np.degrees(v):4.2f} deg/s: camera wobbles +-{np.degrees(abs(th[t > 0.5]).max())*1000:.1f} millidegrees")
+```
+
+Çıktısı:
+
+```text
+Phase lost to a delay:
+  0.25 ms:  0.9 deg at 10 Hz,  1.8 deg at 20 Hz,  4.5 deg at 50 Hz
+  1.00 ms:  3.6 deg at 10 Hz,  7.2 deg at 20 Hz, 18.0 deg at 50 Hz
+  2.00 ms:  7.2 deg at 10 Hz, 14.4 deg at 20 Hz, 36.0 deg at 50 Hz
+Stiff gimbal (no bracket mode), fastest rate loop with 45 deg phase margin:
+  gyro delay 1.00 ms, controller at  500 Hz (total 2.00 ms): crossover  47.9 Hz,   10 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 1000 Hz (total 1.50 ms): crossover  63.7 Hz,   16 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 2000 Hz (total 1.25 ms): crossover  76.4 Hz,   26 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 4000 Hz (total 1.13 ms): crossover  84.6 Hz,   47 samples per crossover cycle
+  gyro delay 1.00 ms, controller at 8000 Hz (total 1.06 ms): crossover  89.7 Hz,   89 samples per crossover cycle
+  gyro delay 0.25 ms, controller at  500 Hz (total 1.25 ms): crossover  76.4 Hz,    7 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 1000 Hz (total 0.75 ms): crossover 126.3 Hz,    8 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 2000 Hz (total 0.50 ms): crossover 189.5 Hz,   11 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 4000 Hz (total 0.38 ms): crossover 252.2 Hz,   16 samples per crossover cycle
+  gyro delay 0.25 ms, controller at 8000 Hz (total 0.31 ms): crossover 302.6 Hz,   26 samples per crossover cycle
+With the bracket mode (gyro delay 1 ms, controller at 2 kHz):
+  mode at  90 Hz: no notch   4.0 Hz (gain margin  6.8 dB), with notch  30.0 Hz (gain margin  6.0 dB)
+  mode at 150 Hz: no notch  11.2 Hz (gain margin  6.3 dB), with notch  41.1 Hz (gain margin  6.2 dB)
+  mode at 300 Hz: no notch  61.0 Hz (gain margin  6.0 dB), with notch  53.8 Hz (gain margin  7.1 dB)
+With a 300 Hz mode, a 0.25 ms gyro and an 8 kHz controller:
+  with notch: crossover 104.9 Hz, phase margin 46.4 deg, gain margin  6.0 dB
+Aliasing: a 1960 Hz vibration sampled at 2000 Hz looks like 40 Hz
+  averaging 4 samples at 8 kHz passes 2.3% of it (delay 0.19 ms)
+Base sways +-2 deg at 3 Hz:
+  rate loop  5 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.406 deg (20.3% of the base), 97.4 px at 240 px/deg
+  rate loop 10 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.183 deg (9.2% of the base), 44.0 px at 240 px/deg
+  rate loop 20 Hz (2000 Hz controller, 1.00 ms gyro, 90 Hz mode): camera moves +-0.049 deg (2.4% of the base), 11.7 px at 240 px/deg
+  rate loop 60 Hz (8000 Hz controller, 0.25 ms gyro, 300 Hz mode): camera moves +-0.006 deg (0.3% of the base), 1.5 px at 240 px/deg
+A 3 deg/s vibration at 1960 Hz on the gyro, base still, 20 Hz loop at 2 kHz:
+  vibration seen by the loop 0.00 deg/s: camera wobbles +-0.4 millidegrees
+  vibration seen by the loop 3.00 deg/s: camera wobbles +-7.6 millidegrees
+  vibration seen by the loop 0.07 deg/s: camera wobbles +-0.3 millidegrees
+```
+
+## Simulink'te denemek
+
+Bu sınırları hissetmenin en hızlı yolu, PID yazısındaki Simulink modelini alıp her seferinde tek bir şeyi değiştirmek. Yeni bir bloğa gerek yok.
+
+- **Gecikme:** jiroskop yolundaki Transport Delay bloğunu 1 ms’den 0,25 ms’ye ya da 2 ms’ye çevirin.
+- **Örnekleme hızı:** Zero-Order Hold, Discrete Transfer Fcn (çentik) ve Discrete PID Controller bloklarının örnekleme süresini birlikte değiştirin ve çentik katsayılarını yeni hız için `c2d` ile yeniden hesaplayın.
+- **Örtüşme:** jiroskop sinyaline, Zero-Order Hold’dan önce, 1960 Hz’lik bir Sine Wave bloğu ekleyin ve kamera açısında 40 Hz’lik bir sallantının belirişini izleyin. Sinüsün düzgün temsil edilmesi için tesisi 20 kHz ya da daha hızlı, sabit adımlı bir çözücüyle çalıştırın.
+- **Mod:** braketin Transfer Fcn bloğundaki doğal frekansı ve ona uyacak şekilde çentiği değiştirin.
+
+## Sırada ne var
+
+Böylece gimbalin içi tamamlandı: bir model, ayarlanmış iki döngü, bir açı kestirimi ve hepsinin sınırları. Sonraki yazı kameranın kendisine ve boresight’a dönüyor: nedir, nasıl ölçülür ve nasıl düzeltilir.
+
+<KeyTakeaways lang="tr">
+- Daha hızlı bir hız döngüsü gövde hareketini çok daha iyi bastırır: bizim gimbalde 20 Hz’den 60 Hz’e çıkmak kalan hareketi %2,4’ten %0,3’e indirdi.
+- Gecikme 360·f·T_d derece faz götürür. En büyük gecikme çoğu zaman jiroskobun kendi filtrelemesidir. O zaman daha hızlı bir kontrolcü pek işe yaramaz.
+- Örnekleme hızının yarısının üstündeki titreşim, döngünün bastırmaya çalıştığı yavaş ve sahte bir hareket olarak geri katlanır. Örtüşme önleyici filtre bunu engeller, ama gecikme pahasına.
+- Az sönümlü bir yapısal mod döngüyü kendi frekansının küçük bir kesrine hapseder. Çentik, mod yakınken işe yarar, uzaktayken zarar verir.
+- Önce modu, sonra gecikmeyi, sonra Nyquist’in üstündeki titreşimi kontrol edin. Örnekleme hızını en son artırın.
+</KeyTakeaways>
