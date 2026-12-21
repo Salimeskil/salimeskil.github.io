@@ -35,7 +35,7 @@ const L = tr
         <label><span>{L.pitch} = <output data-o="pitch">30</output>°</span><input type="range" name="pitch" min="-90" max="90" step="0.5" value="30" /></label>
         <label><span>{L.roll} = <output data-o="roll">0</output>°</span><input type="range" name="roll" min="-180" max="180" step="1" value="0" /></label>
         <p class="status">{L.apart}: <b data-s="apart">60°</b></p>
-        <p class="warn" data-s="lock" hidden>{L.lock}</p>
+        <p class="warn" data-s="lock" style="visibility:hidden">{L.lock}</p>
         <p class="btns">
           <button type="button" data-a="to90">{L.to90}</button>
           <button type="button" data-a="zero">{L.zero}</button>
@@ -56,6 +56,7 @@ const L = tr
 
   <div class="pane" data-pane="pass" hidden>
     <svg class="plot" aria-label={L.rate}></svg>
+    <p class="lgd meta"><span class="k a"></span>{L.need2} <span class="k c"></span>{L.act} <span class="k g"></span>{L.lim}</p>
     <p class="metrics meta">{L.peak} <b data-p="peak">–</b> · {L.err} <b data-p="err">–</b> · {L.lost} <b data-p="lost">–</b></p>
     <div class="ctl meta">
       <label><span>{L.emax} = <output data-o="emax">85</output>°</span><input type="range" name="emax" min="30" max="89.9" step="0.1" value="85" /></label>
@@ -165,7 +166,7 @@ const L = tr
       const rollAxis = app(R2, [1, 0, 0]);
       const apart = Math.acos(Math.min(1, Math.abs(rollAxis[2]))) / D;
       root.querySelector('[data-s=apart]')!.textContent = `${apart.toFixed(1)}°`;
-      root.querySelector<HTMLElement>('[data-s=lock]')!.hidden = apart >= 2.0;
+      root.querySelector<HTMLElement>('[data-s=lock]')!.style.visibility = apart >= 2.0 ? 'hidden' : 'visible';
     }
     function bodyRates() {
       const ax = root.querySelector<HTMLInputElement>('input[name=bax]:checked')!.value;
@@ -268,11 +269,6 @@ const L = tr
       const pts = (d: number[]) => d.map((v2, i) => `${X(t[i]).toFixed(1)},${Y(v2).toFixed(1)}`).join(' ');
       el('polyline', { points: pts(need), fill: 'none', stroke: C.amber, 'stroke-width': 2 }, plot);
       el('polyline', { points: pts(act), fill: 'none', stroke: C.cyan, 'stroke-width': 2, 'stroke-dasharray': '6 4' }, plot);
-      [[C.amber, L.need2, ''], [C.cyan, L.act, '6 4']].forEach(([c, txt, da], i) => {
-        const x = pl + 10, y = pt + 28 + i * 18;
-        el('line', { x1: x, x2: x + 18, y1: y - 4, y2: y - 4, stroke: c, 'stroke-width': 2, 'stroke-dasharray': da }, plot);
-        el('text', { x: x + 24, y, class: 'lg' }, plot).textContent = txt;
-      });
     }
     let raf = 0;
     const sched = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(pass); };
@@ -304,7 +300,7 @@ const L = tr
 output,.status b,.need b,.metrics b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
 input[type=range]{width:100%;height:26px;margin:0;accent-color:var(--link)}
 .status{margin:.5rem 0 .2rem}
-.warn{margin:.2rem 0;padding:6px 10px;border-left:3px solid var(--amber);background:var(--amber-bg);color:var(--ink)}
+.warn{margin:.2rem 0;padding:6px 10px;min-height:3.2em;border-left:3px solid var(--amber);background:var(--amber-bg);color:var(--ink)}
 .btns{display:flex;gap:8px;margin:.5rem 0 0}
 fieldset{border:0;border-top:1px solid var(--rule);margin:1rem 0 0;padding:.5rem 0 0}
 legend{font-weight:600;color:var(--ink);padding:0 6px 0 0}
@@ -316,6 +312,9 @@ legend{font-weight:600;color:var(--ink);padding:0 6px 0 0}
 .plot :global(.ax text){fill:var(--ink2)}
 .plot :global(text.lg){fill:var(--ink);font-size:12px}
 .metrics{margin:.6rem 0 .8rem}
+.lgd{margin:.3rem 0 0}
+.k{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin:0 6px 0 10px}
+.k.a{border-color:var(--amber);margin-left:0}.k.c{border-top:2px dashed var(--cyan)}.k.g{border-top:2px dotted var(--ink2)}
 .ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 24px}
 .ctl label{display:block;margin:0 0 .3rem}
 .small{font-size:13px;margin:.4rem 0 0}
