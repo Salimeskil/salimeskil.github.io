@@ -1,27 +1,32 @@
 ---
 import Base from '../layouts/Base.astro';
 import PidDemo from '../components/PidDemo.astro';
-import { t, type Lang } from '../i18n';
+import GimbalLockDemo from '../components/GimbalLockDemo.astro';
+import { t, lp, type Lang } from '../i18n';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang);
 const tr = lang === 'tr';
 const desc = tr
-  ? 'Uydurma bir gimbal ekseninde PID adım cevabı: kazançları değiştirin, aşımın ve oturma süresinin nasıl değiştiğini görün.'
-  : 'PID step response on a made-up gimbal axis: change the gains and watch overshoot and settling time move.';
+  ? 'Tarayıcıda çalışan iki demo: uydurma bir gimbal ekseninde PID adım cevabı ve üç halkalı bir gimbalde gimbal kilidi.'
+  : 'Two demos that run in your browser: a PID step response on a made-up gimbal axis, and gimbal lock on a three-ring gimbal.';
 ---
 <Base title={s.nav.demos} description={desc} lang={lang}>
   <div class="page">
     <h1>{s.nav.demos}</h1>
     {tr ? (
       <>
-        <p>Şimdilik burada tek bir demo var. Gimbalin bir eksenini en sade haliyle ele alıyor: motor torkuyla dönen bir atalet ve biraz viskoz sürtünme.</p>
+        <p>Burada tarayıcınızda çalışan iki demo var. Bir şey kurmanız gerekmiyor.</p>
+        <h2>PID adım cevabı</h2>
+        <p>Gimbalin bir eksenini en sade haliyle ele alıyor: motor torkuyla dönen bir atalet ve biraz viskoz sürtünme.</p>
         <p class="eq">J·θ̈ + b·θ̇ = u + d</p>
         <p>Referans 10°’lik bir basamak. Türev terimi hatayı değil filtrelenmiş ölçümü kullanıyor, bu yüzden basamak anında tork sıçraması olmuyor. Motor torku sınırlı; integral terimi bu sınıra dayandığında birikmeyi bırakıyor (anti-windup). Simülasyon tarayıcınızda 0,5 ms adımla çalışıyor.</p>
       </>
     ) : (
       <>
-        <p>There is one demo here for now. It takes a single gimbal axis at its simplest: an inertia turned by motor torque, with some viscous friction.</p>
+        <p>There are two demos here, and both run in your browser with nothing to install.</p>
+        <h2>PID step response</h2>
+        <p>The first takes a single gimbal axis at its simplest: an inertia turned by motor torque, with some viscous friction.</p>
         <p class="eq">J·θ̈ + b·θ̇ = u + d</p>
         <p>The reference is a 10° step. The derivative term acts on the filtered measurement rather than the error, so the step doesn't cause a torque spike. Motor torque is limited, and the integrator stops accumulating while the output sits at that limit (anti-windup). The simulation runs in your browser with a 0.5 ms step.</p>
       </>
@@ -44,6 +49,16 @@ const desc = tr
         <li>Double the inertia and leave the gains alone. How does the same controller cope with a heavier camera?</li>
       </ul>
     )}
+    <h2>{tr ? 'Gimbal kilidi' : 'Gimbal lock'}</h2>
+    {tr ? (
+      <p>Üç halkalı bir gimbal: dış halka yaw, ortadaki pitch, içteki roll. Pitch’i 90°’ye yaklaştırın ve yaw ile roll eksenlerinin aynı çizgiye oturmasını izleyin. Ardından kamerayı kendi üst ekseni etrafında döndürün: halkaların dönmesi gereken hızlar patlıyor. İkinci sekme aynı sorunu bir pan/tilt kamerada, tepeden geçen bir nesneyi izlerken gösteriyor. Ayrıntılar <a href={lp(lang, '/articles/gimbal-kilidi/')}>gimbal kilidi yazısında</a>.</p>
+    ) : (
+      <p>A three-ring gimbal: the outer ring is yaw, the middle one pitch, the inner one roll. Bring pitch close to 90° and watch the yaw and roll axes line up. Then turn the camera about its own up axis and watch the ring rates explode. The second tab shows the same problem on a pan/tilt camera following something that passes overhead. The details are in the <a href={lp(lang, '/articles/gimbal-lock/')}>gimbal lock article</a>.</p>
+    )}
+    <figure class="demo">
+      <GimbalLockDemo lang={lang} />
+      <figcaption><b>{s.figure} 2.</b> {tr ? 'Halkalar sade SVG ile çiziliyor; açık renkli halka yarıları arkada kalan kısımlar.' : 'The rings are drawn with plain SVG; the faded half of each ring is the part behind.'}</figcaption>
+    </figure>
     <p>{tr ? 'Sırada iki demo var: örnekleme hızı ve gecikmenin bozucu reddine etkisi, ve coğrafi yönlendirmedeki eksen dönüşümlerini gösteren 3B bir görüntüleyici.' : 'Two more are planned: how sample rate and delay affect disturbance rejection, and a 3D viewer for the frame rotations behind geo-pointing.'}</p>
   </div>
 </Base>

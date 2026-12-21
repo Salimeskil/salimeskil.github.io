@@ -1,0 +1,322 @@
+---
+// Interactive gimbal lock demo: three nested rings (yaw, pitch, roll) drawn in 3D with plain SVG,
+// the gimbal rates needed for a steady turn, and a pan/tilt camera following an overhead pass.
+import type { Lang } from '../i18n';
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+const tr = lang === 'tr';
+const L = tr
+  ? { rings: 'Üç halka', pass: 'Tepeden geçiş', yaw: 'Yaw (dış halka)', pitch: 'Pitch (orta halka)', roll: 'Roll (iç halka)',
+      apart: 'Yaw ve roll eksenleri arasındaki açı', lock: 'Gimbal kilidi: yaw ve roll aynı çizgi etrafında dönüyor, bir yön kayboldu.',
+      turn: 'Kamerayı kendi ekseni etrafında 10°/s döndür', ax: { x: 'ileri (roll) ekseni', y: 'yan ekseni', z: 'üst ekseni' },
+      need: 'Halkaların dönmesi gereken hızlar', play: 'Döndür', stop: 'Durdur', zero: 'Sıfırla', to90: 'Pitch 89°',
+      emax: 'En yüksek nokta', lim: 'Pan hız sınırı', need2: 'gereken pan hızı', act: 'pan’ın yapabildiği', peak: 'En yüksek pan hızı',
+      err: 'En kötü bakış hatası', lost: '1°’den fazla şaştığı süre', rate: 'Pan hızı (°/s)', inf: 'sonsuz',
+      note: 'Gökyüzünde 5°/s ile geçen bir nesne. Tilt ekseninin kusursuz yetiştiği varsayılıyor.' }
+  : { rings: 'Three rings', pass: 'Overhead pass', yaw: 'Yaw (outer ring)', pitch: 'Pitch (middle ring)', roll: 'Roll (inner ring)',
+      apart: 'Angle between the yaw and roll axes', lock: 'Gimbal lock: yaw and roll now turn about the same line, and one direction is lost.',
+      turn: 'Turn the camera at 10°/s about its own', ax: { x: 'forward (roll) axis', y: 'side axis', z: 'up axis' },
+      need: 'Ring rates needed', play: 'Turn', stop: 'Stop', zero: 'Reset', to90: 'Pitch 89°',
+      emax: 'Highest point', lim: 'Pan rate limit', need2: 'pan rate needed', act: 'what pan can do', peak: 'Peak pan rate',
+      err: 'Worst pointing error', lost: 'Time more than 1° off', rate: 'Pan rate (°/s)', inf: 'infinite',
+      note: 'Something crosses the sky at 5°/s. The tilt axis is assumed to keep up perfectly.' };
+---
+<div class="gl" data-l={JSON.stringify(L)}>
+  <p class="tabs meta" role="tablist">
+    <button type="button" role="tab" data-tab="rings" aria-selected="true">{L.rings}</button>
+    <button type="button" role="tab" data-tab="pass" aria-selected="false">{L.pass}</button>
+  </p>
+
+  <div class="pane" data-pane="rings">
+    <div class="wrap">
+      <svg class="rings" viewBox="-1.35 -1.25 2.7 2.5" aria-label={L.rings}></svg>
+      <div class="side meta">
+        <label><span>{L.yaw} = <output data-o="yaw">20</output>°</span><input type="range" name="yaw" min="-180" max="180" step="1" value="20" /></label>
+        <label><span>{L.pitch} = <output data-o="pitch">30</output>°</span><input type="range" name="pitch" min="-90" max="90" step="0.5" value="30" /></label>
+        <label><span>{L.roll} = <output data-o="roll">0</output>°</span><input type="range" name="roll" min="-180" max="180" step="1" value="0" /></label>
+        <p class="status">{L.apart}: <b data-s="apart">60°</b></p>
+        <p class="warn" data-s="lock" hidden>{L.lock}</p>
+        <p class="btns">
+          <button type="button" data-a="to90">{L.to90}</button>
+          <button type="button" data-a="zero">{L.zero}</button>
+        </p>
+      </div>
+    </div>
+    <fieldset class="meta">
+      <legend>{L.turn}</legend>
+      <p class="axes">
+        <label class="r"><input type="radio" name="bax" value="z" checked /> {L.ax.z}</label>
+        <label class="r"><input type="radio" name="bax" value="y" /> {L.ax.y}</label>
+        <label class="r"><input type="radio" name="bax" value="x" /> {L.ax.x}</label>
+        <button type="button" data-a="play">{L.play}</button>
+      </p>
+      <p class="need">{L.need}: yaw <b data-r="yaw">–</b> · pitch <b data-r="pitch">–</b> · roll <b data-r="roll">–</b></p>
+    </fieldset>
+  </div>
+
+  <div class="pane" data-pane="pass" hidden>
+    <svg class="plot" aria-label={L.rate}></svg>
+    <p class="metrics meta">{L.peak} <b data-p="peak">–</b> · {L.err} <b data-p="err">–</b> · {L.lost} <b data-p="lost">–</b></p>
+    <div class="ctl meta">
+      <label><span>{L.emax} = <output data-o="emax">85</output>°</span><input type="range" name="emax" min="30" max="89.9" step="0.1" value="85" /></label>
+      <label><span>{L.lim} = <output data-o="lim">120</output>°/s</span><input type="range" name="lim" min="20" max="400" step="5" value="120" /></label>
+    </div>
+    <p class="meta small">{L.note}</p>
+  </div>
+</div>
+<script>
+{
+  const NS = 'http://www.w3.org/2000/svg';
+  const D = Math.PI / 180;
+  type V = [number, number, number];
+  type M = number[][];
+  const mul = (A: M, B: M): M => A.map((r) => [0, 1, 2].map((j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+  const app = (A: M, v: V): V => [0, 1, 2].map((i) => A[i][0] * v[0] + A[i][1] * v[1] + A[i][2] * v[2]) as V;
+  const Rx = (a: number): M => [[1, 0, 0], [0, Math.cos(a), -Math.sin(a)], [0, Math.sin(a), Math.cos(a)]];
+  const Ry = (a: number): M => [[Math.cos(a), 0, Math.sin(a)], [0, 1, 0], [-Math.sin(a), 0, Math.cos(a)]];
+  const Rz = (a: number): M => [[Math.cos(a), -Math.sin(a), 0], [Math.sin(a), Math.cos(a), 0], [0, 0, 1]];
+  // View: looking from azimuth 35 deg, 18 deg above the horizon. World z is up.
+  const VA = 35 * D, VE = 18 * D;
+  const right: V = [Math.cos(VA), -Math.sin(VA), 0];
+  const fwd: V = [Math.sin(VA) * Math.cos(VE), Math.cos(VA) * Math.cos(VE), Math.sin(VE)];
+  const up: V = [-Math.sin(VA) * Math.sin(VE), -Math.cos(VA) * Math.sin(VE), Math.cos(VE)];
+  const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const P = (v: V) => [dot(v, right), -dot(v, up), -dot(v, fwd)]; // screen x, screen y, depth (bigger = nearer)
+
+  function el(tag: string, a: Record<string, string | number>, parent: Element) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, String(a[k]));
+    parent.appendChild(e); return e;
+  }
+
+  // Euler-angle rates for body rates p, q, r (yaw-pitch-roll order).
+  function rates(roll: number, pitch: number, p: number, q: number, r: number) {
+    const c = Math.cos(pitch), s = q * Math.sin(roll) + r * Math.cos(roll);
+    const big = Math.abs(c) < 1e-6 && Math.abs(s) > 1e-12;
+    return {
+      roll: big ? Infinity : p + s * Math.tan(pitch),
+      pitch: q * Math.cos(roll) - r * Math.sin(roll),
+      yaw: big ? Infinity : s / (Math.abs(c) < 1e-6 ? 1 : c),
+    };
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>('.gl')) {
+    const L = JSON.parse(root.dataset.l || '{}');
+    const svg = root.querySelector<SVGSVGElement>('svg.rings')!;
+    const inp = (n: string) => root.querySelector<HTMLInputElement>(`input[name=${n}]`)!;
+    const out = (n: string, v: string) => { const o = root.querySelector(`[data-o="${n}"]`); if (o) o.textContent = v; };
+    let C: Record<string, string> = {};
+    const colors = () => {
+      const cs = getComputedStyle(root);
+      for (const k of ['ink', 'ink2', 'rule', 'amber', 'cyan', 'green', 'red']) C[k] = cs.getPropertyValue(`--${k}`).trim();
+    };
+    const fmt = (v: number) => {
+      const a = Math.abs(v);
+      return `${a >= 1000 ? Math.round(v).toLocaleString(document.documentElement.lang || 'en') : a >= 100 ? v.toFixed(0) : v.toFixed(1)}°/s`;
+    };
+
+    // ---------- rings ----------
+    function ring(R: M, radius: number, normal: 'x' | 'y' | 'z', color: string, width: number) {
+      const n = 72, pts: V[] = [];
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * 2 * Math.PI, c = Math.cos(a) * radius, s = Math.sin(a) * radius;
+        const local: V = normal === 'x' ? [0, c, s] : normal === 'y' ? [c, 0, s] : [c, s, 0];
+        pts.push(app(R, local));
+      }
+      // split the ring into runs in front of and behind the centre, so the back can be drawn faded
+      const pr = pts.map(P);
+      let run: number[][] = [pr[0]], front = pr[0][2] >= 0;
+      const flush = () => {
+        if (run.length > 1) el('polyline', { points: run.map((q) => `${q[0].toFixed(3)},${q[1].toFixed(3)}`).join(' '), fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linejoin': 'round', opacity: front ? 1 : 0.35 }, svg);
+      };
+      for (let i = 1; i <= n; i++) {
+        const f = pr[i][2] >= 0;
+        run.push(pr[i]);
+        if (f !== front) { flush(); run = [pr[i]]; front = f; }
+      }
+      flush();
+    }
+    function axis(R: M, dir: V, len: number, color: string) {
+      const a = P(app(R, dir.map((v) => v * len) as V)), b = P(app(R, dir.map((v) => -v * len) as V));
+      el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: color, 'stroke-width': 0.012, 'stroke-dasharray': '0.04 0.035' }, svg);
+      for (const p of [a, b]) el('circle', { cx: p[0], cy: p[1], r: 0.028, fill: color }, svg);
+    }
+    function drawRings(yaw: number, pitch: number, roll: number) {
+      svg.replaceChildren();
+      const R1 = Rz(yaw), R2 = mul(R1, Ry(pitch)), R3 = mul(R2, Rx(roll));
+      // base and fixed yaw axis
+      const b0 = P([0, 0, -1.12]);
+      el('line', { x1: b0[0] - 0.35, x2: b0[0] + 0.35, y1: b0[1] + 0.05, y2: b0[1] + 0.05, stroke: C.ink2, 'stroke-width': 0.03 }, svg);
+      axis([[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 1], 1.12, C.amber);
+      // outer ring: turns with yaw, holds the pitch axis; lies in the plane of z and the pitch axis
+      ring(R1, 1.0, 'x', C.amber, 0.045);
+      axis(R1, [0, 1, 0], 1.0, C.cyan);
+      // middle ring: turns with pitch, holds the roll axis
+      ring(R2, 0.84, 'z', C.cyan, 0.045);
+      axis(R2, [1, 0, 0], 0.84, C.green);
+      // inner ring and the camera
+      ring(R3, 0.68, 'y', C.green, 0.045);
+      const o = P([0, 0, 0]), f = P(app(R3, [0.55, 0, 0])), u = P(app(R3, [0, 0, 0.22]));
+      el('line', { x1: o[0], y1: o[1], x2: f[0], y2: f[1], stroke: C.ink, 'stroke-width': 0.05, 'stroke-linecap': 'round' }, svg);
+      el('circle', { cx: f[0], cy: f[1], r: 0.06, fill: C.ink }, svg);
+      el('line', { x1: o[0], y1: o[1], x2: u[0], y2: u[1], stroke: C.ink2, 'stroke-width': 0.025, 'stroke-linecap': 'round' }, svg);
+      el('circle', { cx: o[0], cy: o[1], r: 0.05, fill: C.ink }, svg);
+      // how far apart are the yaw axis (world z) and the roll axis?
+      const rollAxis = app(R2, [1, 0, 0]);
+      const apart = Math.acos(Math.min(1, Math.abs(rollAxis[2]))) / D;
+      root.querySelector('[data-s=apart]')!.textContent = `${apart.toFixed(1)}°`;
+      root.querySelector<HTMLElement>('[data-s=lock]')!.hidden = apart >= 2.0;
+    }
+    function bodyRates() {
+      const ax = root.querySelector<HTMLInputElement>('input[name=bax]:checked')!.value;
+      const w = 10 * D;
+      const p = ax === 'x' ? w : 0, q = ax === 'y' ? w : 0, r = ax === 'z' ? w : 0;
+      return { p, q, r };
+    }
+    function showRates() {
+      const { p, q, r } = bodyRates();
+      const rr = rates(+inp('roll').value * D, +inp('pitch').value * D, p, q, r);
+      for (const k of ['yaw', 'pitch', 'roll'] as const)
+        root.querySelector(`[data-r=${k}]`)!.textContent = Number.isFinite(rr[k]) ? fmt(rr[k] / D) : L.inf;
+    }
+    function updateRings() {
+      colors();
+      for (const n of ['yaw', 'pitch', 'roll']) out(n, (+inp(n).value).toFixed(n === 'pitch' ? 1 : 0));
+      drawRings(+inp('yaw').value * D, +inp('pitch').value * D, +inp('roll').value * D);
+      showRates();
+    }
+    // Turn the camera about one of its own axes; the ring angles follow from the orientation.
+    let playing = false, last = 0, Rcur: M | null = null;
+    const playBtn = root.querySelector<HTMLButtonElement>('[data-a=play]')!;
+    function step(ts: number) {
+      if (!playing) return;
+      const dt = Math.min(0.05, (ts - last) / 1000); last = ts;
+      const { p, q, r } = bodyRates();
+      const wv = [p, q, r], wn = Math.hypot(p, q, r), a = wn * dt;
+      if (!Rcur) Rcur = mul(mul(Rz(+inp('yaw').value * D), Ry(+inp('pitch').value * D)), Rx(+inp('roll').value * D));
+      const k = wv.map((v) => v / wn) as V;
+      const K: M = [[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]];
+      const K2 = mul(K, K);
+      const dR: M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) + Math.sin(a) * K[i][j] + (1 - Math.cos(a)) * K2[i][j]));
+      Rcur = mul(Rcur, dR);
+      const R = Rcur;
+      const pitch = Math.asin(Math.max(-1, Math.min(1, -R[2][0])));
+      let yaw: number, roll: number;
+      if (Math.abs(Math.cos(pitch)) > 1e-6) { yaw = Math.atan2(R[1][0], R[0][0]); roll = Math.atan2(R[2][1], R[2][2]); }
+      else { roll = +inp('roll').value * D; yaw = Math.atan2(-R[0][1], R[1][1]) + Math.sign(pitch) * roll; }
+      inp('yaw').value = String(Math.round(yaw / D)); inp('pitch').value = String(Math.round(pitch / D * 2) / 2); inp('roll').value = String(Math.round(roll / D));
+      for (const n of ['yaw', 'pitch', 'roll']) out(n, (n === 'pitch' ? (pitch / D).toFixed(1) : (n === 'yaw' ? yaw / D : roll / D).toFixed(0)));
+      drawRings(yaw, pitch, roll);
+      const rr = rates(roll, pitch, p, q, r);
+      for (const k2 of ['yaw', 'pitch', 'roll'] as const) root.querySelector(`[data-r=${k2}]`)!.textContent = Number.isFinite(rr[k2]) ? fmt(rr[k2] / D) : L.inf;
+      requestAnimationFrame(step);
+    }
+    const stop = () => { playing = false; Rcur = null; playBtn.textContent = L.play; };
+    playBtn.addEventListener('click', () => {
+      if (playing) { stop(); return; }
+      playing = true; Rcur = null; playBtn.textContent = L.stop; last = performance.now(); requestAnimationFrame(step);
+    });
+    for (const n of ['yaw', 'pitch', 'roll']) inp(n).addEventListener('input', () => { stop(); updateRings(); });
+    root.querySelectorAll<HTMLInputElement>('input[name=bax]').forEach((i) => i.addEventListener('change', () => { if (playing) { Rcur = null; } showRates(); }));
+    root.querySelector('[data-a=to90]')!.addEventListener('click', () => { stop(); inp('pitch').value = '89'; updateRings(); });
+    root.querySelector('[data-a=zero]')!.addEventListener('click', () => { stop(); inp('yaw').value = '20'; inp('pitch').value = '30'; inp('roll').value = '0'; updateRings(); });
+
+    // ---------- overhead pass ----------
+    const plot = root.querySelector<SVGSVGElement>('svg.plot')!;
+    function pass() {
+      colors();
+      const emax = +inp('emax').value * D, lim = +inp('lim').value * D;
+      out('emax', (+inp('emax').value).toFixed(1)); out('lim', inp('lim').value);
+      const W = 5 * D, FS = 1000, h = 1, y0 = h / Math.tan(emax), v = W * Math.hypot(h, y0);
+      // show about four times the width of the pan-rate peak, between 1.5 and 12 s each side
+      const half = Math.max(1.5, Math.min(12, 4 / Math.tan(emax) / W)), T0 = -half, T1 = half;
+      const tstep = [0.5, 1, 2, 4].find((s) => half / s <= 4) || 4;
+      const t: number[] = [], need: number[] = [], act: number[] = [];
+      let pan = NaN, prevAz = NaN, worst = 0, lost = 0;
+      for (let k = 0; k <= (T1 - T0) * FS; k++) {
+        const tk = T0 + k / FS, x = v * tk;
+        const az = Math.atan2(x, y0), el2 = Math.atan2(h, Math.hypot(x, y0));
+        if (Number.isNaN(pan)) pan = az;
+        const step = Math.max(-lim / FS, Math.min(lim / FS, az - pan));
+        pan += step;
+        const nr = Number.isNaN(prevAz) ? 0 : (az - prevAz) * FS; prevAz = az;
+        const ce = Math.cos(el2);
+        const c = ce * ce * Math.cos(az - pan) + Math.sin(el2) ** 2;
+        const e = Math.acos(Math.max(-1, Math.min(1, c))) / D;
+        worst = Math.max(worst, e); if (e > 1) lost += 1 / FS;
+        if (k % 10 === 0 && k > 0) { t.push(tk); need.push(Math.abs(nr) / D); act.push(Math.abs(step * FS) / D); }
+      }
+      const peak = W / Math.cos(emax) / D;
+      root.querySelector('[data-p=peak]')!.textContent = fmt(peak);
+      root.querySelector('[data-p=err]')!.textContent = `${worst.toFixed(2)}°`;
+      root.querySelector('[data-p=lost]')!.textContent = `${lost.toFixed(2)} s`;
+      // plot
+      const Wd = plot.clientWidth || 600, H = plot.clientHeight || 250, pl = 46, pr = 12, pt = 14, pb = 26;
+      plot.setAttribute('viewBox', `0 0 ${Wd} ${H}`); plot.replaceChildren();
+      const yMax = Math.max(60, Math.min(Math.max(peak, +inp('lim').value) * 1.15, 1000));
+      const X = (v2: number) => pl + (v2 - T0) / (T1 - T0) * (Wd - pl - pr);
+      const Y = (v2: number) => pt + (1 - Math.min(v2, yMax) / yMax) * (H - pt - pb);
+      const g = el('g', { class: 'ax' }, plot);
+      const stepY = [20, 50, 100, 200, 250, 500].find((s) => yMax / s <= 6) || 500;
+      for (let v2 = 0; v2 <= yMax; v2 += stepY) {
+        el('line', { x1: pl, x2: Wd - pr, y1: Y(v2), y2: Y(v2), stroke: C.rule }, g);
+        el('text', { x: pl - 6, y: Y(v2) + 4, 'text-anchor': 'end' }, g).textContent = String(v2);
+      }
+      for (let s = -Math.floor(half / tstep) * tstep; s <= T1 + 1e-9; s += tstep) el('text', { x: X(s), y: H - 8, 'text-anchor': 'middle' }, g).textContent = `${+s.toFixed(1)} s`;
+      el('text', { x: pl + 4, y: pt + 10 }, g).textContent = L.rate;
+      el('line', { x1: pl, x2: Wd - pr, y1: Y(+inp('lim').value), y2: Y(+inp('lim').value), stroke: C.ink2, 'stroke-dasharray': '3 3' }, plot);
+      const pts = (d: number[]) => d.map((v2, i) => `${X(t[i]).toFixed(1)},${Y(v2).toFixed(1)}`).join(' ');
+      el('polyline', { points: pts(need), fill: 'none', stroke: C.amber, 'stroke-width': 2 }, plot);
+      el('polyline', { points: pts(act), fill: 'none', stroke: C.cyan, 'stroke-width': 2, 'stroke-dasharray': '6 4' }, plot);
+      [[C.amber, L.need2, ''], [C.cyan, L.act, '6 4']].forEach(([c, txt, da], i) => {
+        const x = pl + 10, y = pt + 28 + i * 18;
+        el('line', { x1: x, x2: x + 18, y1: y - 4, y2: y - 4, stroke: c, 'stroke-width': 2, 'stroke-dasharray': da }, plot);
+        el('text', { x: x + 24, y, class: 'lg' }, plot).textContent = txt;
+      });
+    }
+    let raf = 0;
+    const sched = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(pass); };
+    ['emax', 'lim'].forEach((n) => inp(n).addEventListener('input', sched));
+    new ResizeObserver(() => { if (!root.querySelector<HTMLElement>('[data-pane=pass]')!.hidden) sched(); }).observe(plot);
+
+    // ---------- tabs ----------
+    root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+      root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      root.querySelectorAll<HTMLElement>('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; });
+      stop();
+      if (b.dataset.tab === 'pass') sched(); else updateRings();
+    }));
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { updateRings(); sched(); });
+    updateRings();
+  }
+}
+</script>
+<style>
+.gl{margin:0}
+.tabs{display:flex;gap:6px;margin:0 0 .8rem}
+.tabs button,.btns button,.axes button{min-height:36px;padding:4px 12px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink);font:14px var(--sans);cursor:pointer}
+.tabs button[aria-selected=true]{border-color:var(--ink2);font-weight:600}
+.tabs button:hover,.btns button:hover,.axes button:hover{border-color:var(--ink2)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:center}
+@media (max-width:620px){.wrap{grid-template-columns:1fr}}
+.rings{width:100%;max-width:360px;height:auto;display:block;margin:0 auto}
+.side label{display:block;margin:0 0 .3rem}
+output,.status b,.need b,.metrics b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;height:26px;margin:0;accent-color:var(--link)}
+.status{margin:.5rem 0 .2rem}
+.warn{margin:.2rem 0;padding:6px 10px;border-left:3px solid var(--amber);background:var(--amber-bg);color:var(--ink)}
+.btns{display:flex;gap:8px;margin:.5rem 0 0}
+fieldset{border:0;border-top:1px solid var(--rule);margin:1rem 0 0;padding:.5rem 0 0}
+legend{font-weight:600;color:var(--ink);padding:0 6px 0 0}
+.axes{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:.2rem 0 .4rem}
+.r{display:flex;gap:6px;align-items:center}
+.r input{width:18px;height:18px;accent-color:var(--link)}
+.need{margin:.3rem 0 0}
+.plot{width:100%;height:250px;display:block;font-family:var(--sans);font-size:11px;font-variant-numeric:tabular-nums}
+.plot :global(.ax text){fill:var(--ink2)}
+.plot :global(text.lg){fill:var(--ink);font-size:12px}
+.metrics{margin:.6rem 0 .8rem}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 24px}
+.ctl label{display:block;margin:0 0 .3rem}
+.small{font-size:13px;margin:.4rem 0 0}
+</style>

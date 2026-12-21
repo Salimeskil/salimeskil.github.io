@@ -10,6 +10,7 @@ tags: ["gimbal", "dönüşler", "temeller"]
 ---
 import PanRatePass from '../../../components/diagrams/PanRatePass.astro';
 import VideoEmbed from '../../../components/VideoEmbed.astro';
+import GimbalLockDemo from '../../../components/GimbalLockDemo.astro';
 import KeyTakeaways from '../../../components/KeyTakeaways.astro';
 
 Seeker Lab’in son Short’u gimbal kilidini 30 saniyede gösteriyor: üç halka, ortadaki 90°’ye yatırılıyor ve birden dıştaki iki halka aynı yöne döndürmeye başlıyor. Bu yazı onun uzun hali. Kaybolan yönün nereye gittiğini, sorunun yazılımda ve donanımda neden farklı göründüğünü ve insanların buna ne yaptığını anlatıyor.
@@ -100,6 +101,15 @@ $$
 | 89,9° | 2.862°/s | 4,1° | 1,1 s |
 
 Tablo, tilt ekseninin kusursuz yetiştiğini ve yalnızca pan ekseninin sınırlı olduğunu varsayıyor. Yine de tam tepenin bir derece yakınından geçen bir nesneyi kamera yarım saniye kadar kaçırıyor, çünkü pan bir anda neredeyse 180° savrulmak zorunda. Gökbilimciler, alt-az kundağın yetişemediği başucu çevresindeki bu küçük bölgeye **anahtar deliği** (keyhole) der.
+
+## Kendiniz deneyin
+
+Aşağıdaki demo bu yazının iki yarısını da elinize veriyor. İlk sekmede pitch’i 90°’ye doğru sürükleyin ve yaw ile roll eksenlerinin birbirine yaklaşmasını izleyin. Sonra **Pitch 89°** düğmesine basın, kameranın üst eksenini seçin ve **Döndür**’e basın: kamera sakin bir 10°/s ile dönerken yaw ve roll halkaları fırıl fırıl dönüyor. İkinci sekme Şekil 1’deki tepeden geçiş. En yüksek noktayı 90°’ye yaklaştırın ve kameranın hedefini ne kadar süre kaçırdığını görün. Aynı demo [Demolar sayfasında](/tr/demos/) da var.
+
+<figure class="demo">
+  <GimbalLockDemo lang="tr" />
+  <figcaption><b>Şekil 2.</b> Halkalar sade SVG ile çiziliyor; açık renkli halka yarıları arkada kalan kısımlar.</figcaption>
+</figure>
 
 ## Gerçek gimballer bunu nasıl atlatır
 

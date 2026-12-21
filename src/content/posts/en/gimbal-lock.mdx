@@ -10,6 +10,7 @@ tags: ["gimbal", "rotations", "basics"]
 ---
 import PanRatePass from '../../../components/diagrams/PanRatePass.astro';
 import VideoEmbed from '../../../components/VideoEmbed.astro';
+import GimbalLockDemo from '../../../components/GimbalLockDemo.astro';
 import KeyTakeaways from '../../../components/KeyTakeaways.astro';
 
 The latest Seeker Lab Short shows gimbal lock in 30 seconds: three rings, the middle one tilted to 90°, and suddenly the outer two turn the same way. This article is the longer version. It covers where the lost direction goes, why the problem looks different in software and in hardware, and what people do about it.
@@ -100,6 +101,15 @@ as it goes over. Figure 1 shows the pan rate the camera would need for three pas
 | 89.9° | 2,862°/s | 4.1° | 1.1 s |
 
 The table assumes the tilt axis keeps up perfectly and only the pan axis is limited. Even so, a pass within a degree of straight overhead makes the camera lose the object for about half a second, because pan has to swing through almost 180° in a moment. Astronomers call the small patch around the zenith where an alt-az mount cannot keep up the **keyhole**.
+
+## Try it
+
+The demo below puts both halves of this article in your hands. In the first tab, drag pitch toward 90° and watch the yaw and roll axes close in on each other. Then press **Pitch 89°**, pick the camera's up axis and press **Turn**: the yaw and roll rings whirl while the camera itself turns at a calm 10°/s. The second tab is the overhead pass from Figure 1. Move the highest point toward 90° and see how long the camera loses its target. The same demo is on the [Demos page](/demos/).
+
+<figure class="demo">
+  <GimbalLockDemo lang="en" />
+  <figcaption><b>Figure 2.</b> The rings are drawn with plain SVG; the faded half of each ring is the part behind.</figcaption>
+</figure>
 
 ## How real gimbals get around it
 
